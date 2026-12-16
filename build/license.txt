@@ -1,6 +1,6 @@
 Facet
 
-Facet installs four apps that share one runtime: Facet Auralis (browser), Facet Veyra (video player), Facet Vexa (file manager) and Facet Devora (code editor).
+Facet installs nine apps that share one runtime: Facet Auralis (browser), Facet Veyra (video player), Facet Vexa (file manager), Facet Devora (code editor), Facet Zyvera (archives), Facet Lumora (images), Facet Docura (PDF), Facet Sonora (music) and Facet Elaris (email).
 
 Third-party software included:
 
@@ -15,5 +15,8 @@ Third-party software included:
   the RAR decompression code may not be used to recreate the RAR compression algorithm. Source code is
   available from https://www.7-zip.org and https://github.com/use-strict/7z-wasm.
 - React, Zustand and Lucide icons, MIT/ISC licenses.
+- ImapFlow, Nodemailer and mailparser (Elaris), MIT licenses. DOMPurify, Apache 2.0 / MPL 2.0.
+- node-pty and xterm.js (Devora terminal), MIT licenses.
+- electron-updater (updates from the GitHub Releases of Facet), MIT License.
 
 Facet's own files are provided as is, without warranty of any kind.

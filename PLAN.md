@@ -184,6 +184,18 @@ Measured with a 20,200-item folder:
   calls fall back to it when the server can't be reached (mail:status tells the UI), and an offline account is checked
   every 30 s. Sending offline queues the finished MIME in outbox\ (sent on reconnect, every minute, or Send now).
   Tested against a local IMAP/SMTP server with its own test certificate, including stopping and restarting it.
+- **Installer: desktop shortcuts** (option A): an nsDialogs page (customPageAfterChangeDir) with one checkbox per app;
+  choices in HKCU\Software\Facet\Shortcuts, read in customInit (else the shortcuts that exist, else Auralis, Vexa,
+  Elaris). Updates skip the page and keep the choice; the uninstall step of an update leaves shortcuts alone.
+- **Installer: sandbox access**: icacls grants ALL APPLICATION PACKAGES read on $INSTDIR. Found on this PC: a Store
+  app had given itself full control of %LOCALAPPDATA%\Programs, and Electron 45 refused to start from below it.
+- **Updates** (option B, ask first): main/updates.ts with electron-updater from GitHub Releases; autoDownload off;
+  one process holds updates\owner.lock and checks (20 s after start, then every 6 h); Later and Skip in
+  updates\prefs.json. UpdatePrompt.tsx shows the notes as plain text. Restart and install writes updates\relaunch
+  and the installer starts that app with Exec, because electron-builder's start-after-install (through Explorer)
+  failed here with "Windows cannot find Facet.exe"; the Finish page's run option uses Exec too. Tested end to end
+  with a local feed (FACET_UPDATE_TEST_URL): prompt, Later, Settings check, download, install, Devora reopened.
+  No release published yet; code signing skipped for now.
 
 ### Version 0.2.0 ✅ (13 Dec 2026)
 Each step was shown as a mockup first and built after the user picked an option.

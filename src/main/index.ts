@@ -84,6 +84,7 @@ if (!app.requestSingleInstanceLock({ app: appId })) {
     if (appId === 'editor') (await import('./editor')).setupEditor()
     if (appId === 'music') (await import('./music')).setupMusic()
     if (appId === 'mail') (await import('./mail')).setupMail()
+    ;(await import('./updates')).setupUpdates(appId)
     createWindow(args.files)
     if (appId === 'browser') (await import('./drm')).setupDrm()
   })

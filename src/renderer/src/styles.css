@@ -5716,3 +5716,89 @@ button.status-item:hover,
 .monaco-editor .monaco-hover {
   font-size: 13px;
 }
+
+/* ---------- Updates ---------- */
+.update-prompt {
+  position: fixed;
+  top: 52px;
+  right: 14px;
+  z-index: 60;
+  width: 360px;
+  max-width: calc(100vw - 28px);
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg-raised);
+  box-shadow: var(--shadow);
+  animation: jobs-rise 160ms var(--ease);
+  font-size: 13px;
+}
+
+.update-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text);
+}
+
+.update-head > svg {
+  color: var(--accent);
+}
+
+.update-head strong {
+  flex: 1;
+  font-weight: 600;
+}
+
+.update-sub {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 6px 0 0;
+  font-size: 12px;
+  color: var(--text-dim);
+}
+
+.update-notes {
+  max-height: 180px;
+  overflow-y: auto;
+  margin-top: 10px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--bg-hover);
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--text);
+}
+
+.update-notes p {
+  margin: 0 0 2px;
+  overflow-wrap: anywhere;
+}
+
+.update-error {
+  margin: 8px 0 0;
+  color: #f43f5e;
+  font-size: 12.5px;
+}
+
+.update-progress {
+  margin-top: 10px;
+}
+
+.update-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.update-actions .link-btn {
+  margin: 0 0 0 auto;
+  font-size: 12px;
+}
+
+.setting-hint.error {
+  color: #f43f5e;
+}

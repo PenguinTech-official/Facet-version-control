@@ -1,7 +1,7 @@
 {
   "name": "facet",
   "productName": "Facet",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Facet: Auralis (browser), Veyra (video player), Vexa (file manager), Devora (code editor), Zyvera (archives), Lumora (images), Docura (PDF), Sonora (music) and Elaris (email). Separate apps, one install.",
   "main": "./out/main/index.js",
   "private": true,
@@ -12,12 +12,14 @@
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
     "icons": "electron scripts/make-icons.cjs",
     "dist": "npm run build && node scripts/make-installer-nsh.mjs && electron-builder --win",
-    "pack": "npm run build && electron-builder --win --dir"
+    "pack": "npm run build && electron-builder --win --dir",
+    "release": "npm run build && node scripts/make-installer-nsh.mjs && electron-builder --win --publish always"
   },
   "dependencies": {
     "@ffprobe-installer/ffprobe": "^2.1.2",
     "@ghostery/adblocker-electron": "^2.20.3",
     "7z-wasm": "^1.2.0",
+    "electron-updater": "^6.8.11",
     "ffmpeg-static": "^5.3.0",
     "imapflow": "^2.12.3",
     "mailparser": "^3.15.4",
@@ -109,6 +111,14 @@
       "license": "build/license.txt",
       "deleteAppDataOnUninstall": false
     },
-    "npmRebuild": false
+    "npmRebuild": false,
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "PenguinTech-official",
+        "repo": "Facet-version-control",
+        "releaseType": "release"
+      }
+    ]
   }
 }

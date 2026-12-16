@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect } from 'react'
 import { APPS, type AppId } from '@shared/types'
 import { CommandPalette } from './components/CommandPalette'
+import { UpdatePrompt } from './components/UpdatePrompt'
 import { SettingsOverlay } from './pages/SettingsPage'
 import { useShortcuts } from './hooks/useShortcuts'
 import { useTheme } from './hooks/useTheme'
@@ -36,6 +37,7 @@ export function App() {
       </Suspense>
       <SettingsOverlay />
       <CommandPalette />
+      <UpdatePrompt />
     </div>
   )
 }

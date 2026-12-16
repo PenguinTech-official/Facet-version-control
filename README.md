@@ -36,8 +36,13 @@ npm run icons                      # regenerate resources\icons\*.png and *.ico 
 
 One installer (`dist\Facet-Setup-<version>.exe`) installs all nine apps:
 
-- Start-menu folder **Facet** with one shortcut per app, plus desktop shortcuts. Each shortcut has its own
-  taskbar identity (`app.facet.<id>`), so the apps never group together.
+- Start-menu folder **Facet** with one shortcut per app. Each shortcut has its own taskbar identity
+  (`app.facet.<id>`), so the apps never group together.
+- A **Desktop shortcuts** page: tick the apps you want on the desktop (Auralis, Vexa and Elaris on a fresh install).
+  The choice is kept in `HKCU\Software\Facet\Shortcuts`; upgrades and updates keep it (an upgrade from 0.2.0 keeps the
+  shortcuts already on the desktop).
+- Gives the sandbox read access to the install folder (`ALL APPLICATION PACKAGES`, read-only), as Program Files has.
+  Without it Electron refuses to start when a Store app has added itself to `%LOCALAPPDATA%\Programs`.
 - **Open with** and Windows **Default apps** entries: Veyra for video and audio, Sonora for music, Devora for code and text,
   Lumora for images, Docura for PDFs, Zyvera for archives, Auralis as a browser (http, https, .html, .pdf), Elaris for
   `mailto:` links. Nothing is taken over; you choose.
@@ -49,6 +54,21 @@ One installer (`dist\Facet-Setup-<version>.exe`) installs all nine apps:
 `src\shared\types.ts` and the extension lists in `src\shared\media.ts`.
 
 **Not code-signed yet.** Windows SmartScreen will warn on the first run ("More info → Run anyway").
+
+## Updates
+
+Facet updates from the **GitHub Releases** of PenguinTech-official/Facet-version-control (electron-updater; the
+repository has to stay public). One open Facet app checks 20 seconds after start and every 6 hours; nothing is
+downloaded until you say so. The prompt shows what's new with **Download and install**, **Later** (a day) and
+**Skip this version**; when it's downloaded (checksum checked), **Restart and install** installs it silently and
+opens the same app again. **Settings → Updates → Check for updates** works in every app.
+
+To publish a release: raise `version` in `package.json`, set `GH_TOKEN` to a GitHub token with access to the
+repository, then `npm run release`. It uploads `Facet-Setup-<version>.exe`, its `.blockmap` and `latest.yml` as a
+release, and the release text becomes "What's new" in the prompt.
+
+For testing only, `FACET_UPDATE_TEST_URL=http://127.0.0.1:<port>/` makes an installed Facet read the update feed from
+this PC instead (only 127.0.0.1 or localhost addresses are accepted).
 
 ## DRM (Widevine)
 

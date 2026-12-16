@@ -4,6 +4,7 @@ import { FS_IPC, type FileEntry, type FileStat, type ListResult, type OpResult, 
 import { ARCHIVE_IPC, type ArchiveProgress, type CreateOptions } from '@shared/archive'
 import { SEARCH_IPC, type SearchEvent, type SearchRequest } from '@shared/search'
 import { JOBS_IPC, type JobInfo } from '@shared/jobs'
+import { UPDATE_IPC, type UpdateState } from '@shared/updates'
 import { NET_IPC, type MapOptions, type NetworkInfo } from '@shared/network'
 import { MUSIC_IPC, type LibraryState, type Playlist, type Track } from '@shared/music'
 import { MAIL_IPC, type Account, type AccountInput, type Draft, type Folder, type ListPage, type MailSettings, type MailStatus, type MessageFull, type OAuthSettings, type OutboxItem, type Signature } from '@shared/mail'
@@ -105,6 +106,17 @@ const api = {
     openWith: (path: string): void => ipcRenderer.send(FS_IPC.openWith, path),
     /** Path of a file dropped onto the window. */
     pathForFile: (file: File): string => webUtils.getPathForFile(file)
+  },
+
+  /** Facet updates from GitHub Releases (see main/updates.ts). */
+  updates: {
+    state: (): Promise<UpdateState> => ipcRenderer.invoke(UPDATE_IPC.state),
+    check: (): Promise<UpdateState> => ipcRenderer.invoke(UPDATE_IPC.check),
+    download: (): Promise<UpdateState> => ipcRenderer.invoke(UPDATE_IPC.download),
+    install: (): Promise<void> => ipcRenderer.invoke(UPDATE_IPC.install),
+    later: (): Promise<UpdateState> => ipcRenderer.invoke(UPDATE_IPC.later),
+    skip: (): Promise<UpdateState> => ipcRenderer.invoke(UPDATE_IPC.skip),
+    onChanged: (cb: (s: UpdateState) => void) => on(UPDATE_IPC.changed, cb)
   },
 
   /** Elaris' mail (see shared/mail.ts). Calls answer { ok, value } or { ok: false, error }. */

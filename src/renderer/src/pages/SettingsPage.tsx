@@ -5,6 +5,7 @@ import { X } from 'lucide-react'
 import { APP_IDS, APPS, type Settings } from '@shared/types'
 import { AppIcon } from '../components/AppIcon'
 import { Select } from '../components/Select'
+import { UpdateSettings } from '../components/UpdatePrompt'
 import { useStore } from '../store'
 
 const ACCENTS = ['#7C6BFF', '#22D3EE', '#0EA5E9', '#A855F7', '#10B981', '#F59E0B', '#F43F5E']
@@ -113,8 +114,11 @@ function SettingsPage() {
           <div className="setting-label">
             {APPS[launch.app].name} {launch.version}
           </div>
-          <div className="setting-hint">Part of Facet: browser, player, files and editor.</div>
+          <div className="setting-hint">Part of Facet: nine apps for browsing, video, files, code, images, PDFs, archives, music and email.</div>
         </div>
+      </section>
+      <section>
+        <UpdateSettings />
       </section>
     </div>
   )
