@@ -176,6 +176,14 @@ Measured with a 20,200-item folder:
 - **Vexa progress redesign** (option B): a pill with a progress ring in the status bar opens a downloads-style
   list (coloured tile per job, bar, speed, time left, pause or cancel; Pause all, Clear finished). It opens by itself
   for a new or failed job and closes on a click outside or Esc. Replaces the 0.2.0 panel above the status bar.
+- **Elaris signatures and offline** (option B): a signature library (main/mail.ts, signatures.json; HTML cleaned by
+  DOMPurify in SettingsDialog.tsx and checked again in main) with per-account defaults for new mail and replies and a
+  picker under the draft; pasted logos are sent as cid: attachments. Drafts keep the quote apart (Draft.quote) so the
+  signature goes between the text and the quote. Offline: main/mailCache.ts keeps folders, folder lists and messages
+  (opened ones, plus the Inbox's last N days fetched in the background with BODY.PEEK) in mail-cache\<account>;
+  calls fall back to it when the server can't be reached (mail:status tells the UI), and an offline account is checked
+  every 30 s. Sending offline queues the finished MIME in outbox\ (sent on reconnect, every minute, or Send now).
+  Tested against a local IMAP/SMTP server with its own test certificate, including stopping and restarting it.
 
 ### Version 0.2.0 ✅ (13 Dec 2026)
 Each step was shown as a mockup first and built after the user picked an option.

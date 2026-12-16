@@ -1,8 +1,10 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import DOMPurify from 'dompurify'
 import {
   Archive,
   ChevronDown,
+  Clock,
+  CloudOff,
   Download,
   File as FileIcon,
   FileText,
@@ -31,7 +33,7 @@ import {
   type LucideIcon
 } from 'lucide-react'
 import { formatSize } from '@shared/fs'
-import type { Account, Address, Draft, Folder, MessageFull, MessageSummary } from '@shared/mail'
+import type { Account, Address, Draft, Folder, MessageFull, MessageSummary, OutboxItem, Signature } from '@shared/mail'
 import { APPS } from '@shared/types'
 import { AppIcon } from '../../components/AppIcon'
 import { Menu, type MenuEntry } from '../../components/Menu'
@@ -40,6 +42,7 @@ import { TitleBar } from '../../components/TitleBar'
 import { isTyping, useAppKeys } from '../../hooks/useShortcuts'
 import { useStore } from '../../store'
 import { AccountDialog, OAuthDialog } from './AccountDialogs'
+import { cleanSignature, SettingsDialog } from './SettingsDialog'
 
 /**
  * Elaris, the email client: a rail of folders, the message list, and the message. Accounts are IMAP/SMTP
@@ -113,6 +116,12 @@ export default function MailApp() {
   const [draft, setDraft] = useState<Draft | null>(null)
   const [adding, setAdding] = useState(false)
   const [oauthOpen, setOauthOpen] = useState(false)
+  const [settingsOpen, setSettingsOpen] = useState(false)
+  const [signatures, setSignatures] = useState<Signature[]>([])
+  const [outbox, setOutbox] = useState<OutboxItem[]>([])
+  const [outboxOpen, setOutboxOpen] = useState<{ x: number; y: number } | null>(null)
+  /** Accounts that can't reach their server (reading what's saved on this PC). */
+  const [offline, setOffline] = useState<Set<string>>(new Set())
   const [allFolders, setAllFolders] = useState<{ x: number; y: number } | null>(null)
   const [menu, setMenu] = useState<{ x: number; y: number; entries: MenuEntry[] } | null>(null)
   const [notice, setNotice] = useState<{ text: string; error?: boolean } | null>(null)
@@ -137,6 +146,24 @@ export default function MailApp() {
   }, [])
 
   const account = accounts?.find((a) => a.id === accountId)
+
+  // Signatures, the Outbox, and which accounts are offline.
+  useEffect(() => {
+    void window.facet.mail.signatures().then(setSignatures)
+    void window.facet.mail.outbox().then(setOutbox)
+    const offOutbox = window.facet.mail.onOutbox(setOutbox)
+    const offStatus = window.facet.mail.onStatus((s) =>
+      setOffline((set) => {
+        const next = new Set(set)
+        if (s.offline) next.add(s.accountId)
+        else next.delete(s.accountId)
+        return next
+      })
+    )
+    const online = (): void => window.facet.mail.online()
+    window.addEventListener('online', online)
+    return () => (offOutbox(), offStatus(), window.removeEventListener('online', online))
+  }, [])
 
   const loadFolders = useCallback(async (id: string) => {
     const r = (await window.facet.mail.folders(id)) as Result<Folder[]>
@@ -215,6 +242,20 @@ export default function MailApp() {
     [accountId, folder, query, loadList, loadFolders]
   )
 
+  // Back online: the list (and folders) come from the server again.
+  const wasOffline = useRef(false)
+  const isOffline = offline.has(accountId)
+  useEffect(() => {
+    if (wasOffline.current && !isOffline) {
+      void loadList(true)
+      void loadFolders(accountId)
+    }
+    wasOffline.current = isOffline
+  }, [isOffline, accountId, loadList, loadFolders])
+  useEffect(() => {
+    if (!outbox.length) setOutboxOpen(null)
+  }, [outbox.length])
+
   // ---------- one message ----------
 
   const openMessage = async (uid: number): Promise<void> => {
@@ -249,7 +290,13 @@ export default function MailApp() {
   const setFlag = (m: MessageSummary, flag: '\\Seen' | '\\Flagged', on: boolean): void => {
     setMessages((list) => list.map((x) => (x.uid === m.uid ? { ...x, ...(flag === '\\Seen' ? { seen: on } : { flagged: on }) } : x)))
     if (open?.uid === m.uid) setOpen({ ...open, ...(flag === '\\Seen' ? { seen: on } : { flagged: on }) })
-    void act(window.facet.mail.flag(accountId, folder, [m.uid], flag, on), '')
+    void window.facet.mail.flag(accountId, folder, [m.uid], flag, on).then((r: Result<void>) => {
+      if (r.ok) return void loadFolders(accountId)
+      // It didn't happen (offline, say): put it back the way it was.
+      say(r.error, true)
+      setMessages((list) => list.map((x) => (x.uid === m.uid ? { ...x, ...(flag === '\\Seen' ? { seen: !on } : { flagged: !on }) } : x)))
+      setOpen((o) => (o?.uid === m.uid ? { ...o, ...(flag === '\\Seen' ? { seen: !on } : { flagged: !on }) } : o))
+    })
   }
   const archive = (m: MessageSummary): Promise<void> => act(window.facet.mail.move(accountId, folder, [m.uid], '\\Archive'), 'Archived', m.uid)
   const trash = (m: MessageSummary): Promise<void> => act(window.facet.mail.remove(accountId, folder, [m.uid]), currentSpecial === '\\Trash' ? 'Deleted' : 'Moved to Trash', m.uid)
@@ -257,7 +304,18 @@ export default function MailApp() {
 
   // ---------- writing ----------
 
-  const blank = (over: Partial<Draft> = {}): Draft => ({ accountId, to: '', cc: '', bcc: '', subject: '', text: '', attachments: [], ...over })
+  /** A new draft from the current account, with its signature for new mail or for replies. */
+  const blank = (over: Partial<Draft> = {}, kind: 'new' | 'reply' = 'new'): Draft => ({
+    accountId,
+    to: '',
+    cc: '',
+    bcc: '',
+    subject: '',
+    text: '',
+    attachments: [],
+    signatureId: (kind === 'new' ? account?.signatureNew : account?.signatureReply) ?? '',
+    ...over
+  })
   const reply = (m: MessageFull, all: boolean): void => {
     const me = account?.email.toLowerCase()
     const to = (m.replyTo.length ? m.replyTo : [m.from]).map(addrText)
@@ -267,18 +325,18 @@ export default function MailApp() {
         to: to.join(', '),
         cc: cc.join(', '),
         subject: /^re:/i.test(m.subject) ? m.subject : `Re: ${m.subject}`,
-        text: quote(m),
+        quote: quote(m),
         inReplyTo: m.messageId || undefined,
         references: [...m.references, m.messageId].filter(Boolean)
-      })
+      }, 'reply')
     )
   }
   const forward = (m: MessageFull): void =>
     setDraft(
       blank({
         subject: /^fwd?:/i.test(m.subject) ? m.subject : `Fwd: ${m.subject}`,
-        text: `\n\n---------- Forwarded message ----------\nFrom: ${addrText(m.from)}\nDate: ${longFmt.format(new Date(m.date))}\nSubject: ${m.subject}\nTo: ${m.to.map(addrText).join(', ')}\n\n${m.text}`
-      })
+        quote: `\n\n---------- Forwarded message ----------\nFrom: ${addrText(m.from)}\nDate: ${longFmt.format(new Date(m.date))}\nSubject: ${m.subject}\nTo: ${m.to.map(addrText).join(', ')}\n\n${m.text}`
+      }, 'reply')
     )
 
   // mailto: links from Windows (Elaris as the default e-mail app), and on launch.
@@ -287,12 +345,12 @@ export default function MailApp() {
       try {
         const u = new URL(link)
         const p = u.searchParams
-        setDraft({ accountId, to: decodeURIComponent(u.pathname), cc: p.get('cc') ?? '', bcc: p.get('bcc') ?? '', subject: p.get('subject') ?? '', text: p.get('body') ?? '', attachments: [] })
+        setDraft({ accountId, to: decodeURIComponent(u.pathname), cc: p.get('cc') ?? '', bcc: p.get('bcc') ?? '', subject: p.get('subject') ?? '', text: p.get('body') ?? '', attachments: [], signatureId: account?.signatureNew ?? '' })
       } catch {
         /* not a link */
       }
     },
-    [accountId]
+    [accountId, account?.signatureNew]
   )
   const handled = useRef(false)
   useEffect(() => {
@@ -307,7 +365,7 @@ export default function MailApp() {
 
   const index = messages.findIndex((m) => m.uid === selected)
   useAppKeys((e) => {
-    if (isTyping(e) || draft || adding || oauthOpen) return false
+    if (isTyping(e) || draft || adding || oauthOpen || settingsOpen) return false
     const k = e.key
     const ctrl = e.ctrlKey || e.metaKey
     const m = messages[index]
@@ -369,7 +427,7 @@ export default function MailApp() {
   return (
     <>
       <TitleBar>{account && <span className="mail-title-account">{account.email}</span>}</TitleBar>
-      <main className="content mail-app" onClick={() => (menu || allFolders) && (setMenu(null), setAllFolders(null))}>
+      <main className="content mail-app" onClick={() => (menu || allFolders || outboxOpen) && (setMenu(null), setAllFolders(null), setOutboxOpen(null))}>
         {/* ---------- the rail ---------- */}
         <nav className="mail-rail" aria-label="Accounts and folders">
           {accounts.map((a) => (
@@ -438,7 +496,22 @@ export default function MailApp() {
           <button className="mail-rail-btn" onClick={() => setAdding(true)} title="Add an account" aria-label="Add an account">
             <UserPlus size={18} />
           </button>
-          <button className="mail-rail-btn" onClick={() => setOauthOpen(true)} title="Sign-in settings (Microsoft and Google app IDs)" aria-label="Sign-in settings">
+          {outbox.length > 0 && (
+            <button
+              className={`mail-rail-btn${outboxOpen ? ' on' : ''}`}
+              onClick={(e) => {
+                e.stopPropagation()
+                const r = e.currentTarget.getBoundingClientRect()
+                setOutboxOpen(outboxOpen ? null : { x: r.right + 6, y: r.bottom })
+              }}
+              title={`Outbox (${outbox.length} waiting)`}
+              aria-label={`Outbox, ${outbox.length} waiting`}
+            >
+              <Clock size={18} />
+              <span className="mail-badge outbox">{outbox.length}</span>
+            </button>
+          )}
+          <button className="mail-rail-btn" onClick={() => setSettingsOpen(true)} title="Mail settings (signatures, offline, sign-in)" aria-label="Mail settings">
             <Settings2 size={18} />
           </button>
         </nav>
@@ -455,6 +528,38 @@ export default function MailApp() {
                 </button>
               )
             })}
+          </div>
+        )}
+
+        {outboxOpen && (
+          <div className="mail-outbox-pop context-menu" style={{ left: outboxOpen.x, bottom: Math.max(8, window.innerHeight - outboxOpen.y) }} onClick={(e) => e.stopPropagation()}>
+            <div className="mail-outbox-head">
+              <strong>Outbox</strong>
+              <span className="dim">Goes out when you're back online</span>
+            </div>
+            {outbox.map((o) => (
+              <div key={o.id} className="mail-outbox-item">
+                <div className="mail-outbox-text">
+                  <span className="mail-outbox-subject">{o.subject || '(no subject)'}</span>
+                  <span className="dim">To {o.to}</span>
+                  <span className={o.error && o.error !== 'Waiting for the network' ? 'field-error' : 'dim'}>{o.error ?? `Waiting since ${timeFmt.format(new Date(o.queued))}`}</span>
+                </div>
+                <button className="icon-btn" onClick={() => void window.facet.mail.outboxRemove(o.id)} title="Delete (it won't be sent)" aria-label={`Delete ${o.subject || 'message'} from the Outbox`}>
+                  <Trash2 size={14} />
+                </button>
+              </div>
+            ))}
+            <div className="mail-outbox-foot">
+              <button
+                className="btn"
+                onClick={async () => {
+                  const r = (await window.facet.mail.outboxSend()) as Result<void>
+                  if (!r.ok) say(r.error, true)
+                }}
+              >
+                <Send size={14} /> Send now
+              </button>
+            </div>
           </div>
         )}
 
@@ -481,6 +586,12 @@ export default function MailApp() {
               </button>
             )}
           </form>
+          {offline.has(accountId) && (
+            <div className="mail-offline" role="status">
+              <CloudOff size={14} />
+              <span>Offline: showing mail saved on this PC.{outbox.length > 0 ? ` ${outbox.length} waiting in the Outbox.` : ' Mail you send waits in the Outbox.'}</span>
+            </div>
+          )}
           <div className="mail-items" ref={listRef} role="listbox" aria-label="Messages">
             {listError ? (
               <div className="mail-empty error">
@@ -538,7 +649,14 @@ export default function MailApp() {
         {/* ---------- the message (or a new one) ---------- */}
         <section className="mail-reader">
           {draft ? (
-            <Compose draft={draft} accounts={accounts} onChange={setDraft} onClose={() => setDraft(null)} onSent={() => (setDraft(null), say('Sent'))} />
+            <Compose
+              draft={draft}
+              accounts={accounts}
+              signatures={signatures}
+              onChange={setDraft}
+              onClose={() => setDraft(null)}
+              onSent={(queued) => (setDraft(null), say(queued ? "You're offline: it's in the Outbox and goes out when you're back." : 'Sent'))}
+            />
           ) : open ? (
             <>
               <div className="mail-actions">
@@ -664,17 +782,54 @@ export default function MailApp() {
             }}
           />
         )}
+        {settingsOpen && (
+          <SettingsDialog
+            accounts={accounts}
+            onAccounts={setAccounts}
+            onSignIn={() => setOauthOpen(true)}
+            onClose={() => {
+              setSettingsOpen(false)
+              void window.facet.mail.signatures().then(setSignatures)
+            }}
+          />
+        )}
         {oauthOpen && <OAuthDialog onClose={() => setOauthOpen(false)} />}
       </main>
     </>
   )
 }
 
-function Compose({ draft, accounts, onChange, onClose, onSent }: { draft: Draft; accounts: Account[]; onChange(d: Draft): void; onClose(): void; onSent(): void }) {
+function Compose({
+  draft,
+  accounts,
+  signatures,
+  onChange,
+  onClose,
+  onSent
+}: {
+  draft: Draft
+  accounts: Account[]
+  signatures: Signature[]
+  onChange(d: Draft): void
+  onClose(): void
+  onSent(queued: boolean): void
+}) {
   const [sending, setSending] = useState(false)
   const [error, setError] = useState('')
   const [showCc, setShowCc] = useState(!!(draft.cc || draft.bcc))
+  const [showQuote, setShowQuote] = useState(false)
+  /** The signature was picked by hand: switching From doesn't change it. */
+  const [sigPicked, setSigPicked] = useState(false)
   const set = (patch: Partial<Draft>): void => onChange({ ...draft, ...patch })
+  const sig = signatures.find((s) => s.id === draft.signatureId)
+  const isReply = !!draft.quote
+  /** The text box grows with what's typed, so the signature stays right under it. */
+  const grow = (el: HTMLTextAreaElement | null): void => {
+    if (!el) return
+    el.style.height = 'auto'
+    el.style.height = `px`
+  }
+  useLayoutEffect(() => grow(bodyRef.current), [draft.text])
   const toRef = useRef<HTMLInputElement>(null)
   const bodyRef = useRef<HTMLTextAreaElement>(null)
 
@@ -691,9 +846,9 @@ function Compose({ draft, accounts, onChange, onClose, onSent }: { draft: Draft;
     if (!draft.to.trim() && !draft.cc.trim() && !draft.bcc.trim()) return setError('Add someone to send it to.')
     setSending(true)
     setError('')
-    const r = (await window.facet.mail.send(draft)) as Result<void>
+    const r = (await window.facet.mail.send(draft)) as Result<{ queued: boolean }>
     setSending(false)
-    if (r.ok) onSent()
+    if (r.ok) onSent(r.value.queued)
     else setError(r.error)
   }
 
@@ -708,7 +863,7 @@ function Compose({ draft, accounts, onChange, onClose, onSent }: { draft: Draft;
         if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
           e.preventDefault()
           void send()
-        } else if (e.key === 'Escape') onClose()
+        } else if (e.key === 'Escape' && !(e.target as HTMLElement).closest('.select, .select-list')) onClose()
       }}
     >
       <div className="mail-actions">
@@ -733,7 +888,15 @@ function Compose({ draft, accounts, onChange, onClose, onSent }: { draft: Draft;
       {accounts.length > 1 && (
         <label className="mail-field">
           <span>From</span>
-          <Select aria-label="Send from" value={draft.accountId} onChange={(v) => set({ accountId: v })} options={accounts.map((a) => ({ value: a.id, label: a.email }))} />
+          <Select
+            aria-label="Send from"
+            value={draft.accountId}
+            onChange={(v) => {
+              const a = accounts.find((x) => x.id === v)
+              set({ accountId: v, ...(sigPicked ? {} : { signatureId: (isReply ? a?.signatureReply : a?.signatureNew) ?? '' }) })
+            }}
+            options={accounts.map((a) => ({ value: a.id, label: a.email }))}
+          />
         </label>
       )}
       <label className="mail-field">
@@ -774,7 +937,38 @@ function Compose({ draft, accounts, onChange, onClose, onSent }: { draft: Draft;
           ))}
         </div>
       )}
-      <textarea ref={bodyRef} className="mail-text" value={draft.text} onChange={(e) => set({ text: e.target.value })} aria-label="Message" spellCheck />
+      <div className="mail-compose-body">
+        <textarea ref={bodyRef} className="mail-text" value={draft.text} onChange={(e) => set({ text: e.target.value })} onInput={(e) => grow(e.currentTarget)} aria-label="Message" spellCheck />
+        {sig && (
+          <div className="mail-sig-preview" aria-label="Signature">
+            <span className="dim">-- </span>
+            {/* Cleaned when saved and again here; only formatting, links and pasted pictures. */}
+            <div dangerouslySetInnerHTML={{ __html: cleanSignature(sig.html) || sig.text }} />
+          </div>
+        )}
+        {draft.quote !== undefined && draft.quote !== '' && (
+          <div className="mail-quote">
+            <button type="button" className="link-btn" onClick={() => setShowQuote(!showQuote)} aria-expanded={showQuote}>
+              <ChevronDown size={12} style={{ transform: showQuote ? 'rotate(180deg)' : undefined }} /> {showQuote ? 'Hide' : 'Show'} {draft.subject.startsWith('Fwd') ? 'forwarded message' : 'quoted text'}
+            </button>
+            <button type="button" className="link-btn" onClick={() => set({ quote: '' })}>
+              Remove
+            </button>
+            {showQuote && <textarea className="mail-text quote" value={draft.quote.replace(/^\n+/, '')} onChange={(e) => set({ quote: `\n\n${e.target.value}` })} aria-label="Quoted text" spellCheck={false} />}
+          </div>
+        )}
+      </div>
+      <div className="mail-compose-foot">
+        <span className="mail-sig-chip">
+          <span className="dim">Signature</span>
+          <Select
+            aria-label="Signature"
+            value={draft.signatureId ?? ''}
+            onChange={(v) => (setSigPicked(true), set({ signatureId: v }))}
+            options={[{ value: '', label: 'None' }, ...signatures.map((s) => ({ value: s.id, label: s.name }))]}
+          />
+        </span>
+      </div>
       {error && (
         <p className="field-error" role="alert">
           {error}

@@ -6,7 +6,7 @@ import { SEARCH_IPC, type SearchEvent, type SearchRequest } from '@shared/search
 import { JOBS_IPC, type JobInfo } from '@shared/jobs'
 import { NET_IPC, type MapOptions, type NetworkInfo } from '@shared/network'
 import { MUSIC_IPC, type LibraryState, type Playlist, type Track } from '@shared/music'
-import { MAIL_IPC, type Account, type AccountInput, type Draft, type Folder, type ListPage, type MessageFull, type OAuthSettings } from '@shared/mail'
+import { MAIL_IPC, type Account, type AccountInput, type Draft, type Folder, type ListPage, type MailSettings, type MailStatus, type MessageFull, type OAuthSettings, type OutboxItem, type Signature } from '@shared/mail'
 
 type MailResult<T> = { ok: true; value: T } | { ok: false; error: string }
 import { MEDIA_IPC, type MediaInfo, type ResumeEntry } from '@shared/media'
@@ -125,7 +125,20 @@ const api = {
     /** to: a folder path, or a special use like '\\Archive'. */
     move: (id: string, folder: string, uids: number[], to: string): Promise<MailResult<void>> => ipcRenderer.invoke(MAIL_IPC.move, id, folder, uids, to),
     remove: (id: string, folder: string, uids: number[]): Promise<MailResult<void>> => ipcRenderer.invoke(MAIL_IPC.remove, id, folder, uids),
-    send: (d: Draft): Promise<MailResult<void>> => ipcRenderer.invoke(MAIL_IPC.send, d),
+    /** queued: offline, so it waits in the Outbox. */
+    send: (d: Draft): Promise<MailResult<{ queued: boolean }>> => ipcRenderer.invoke(MAIL_IPC.send, d),
+    updateAccount: (patch: Partial<Account> & { id: string }): Promise<Account[]> => ipcRenderer.invoke(MAIL_IPC.updateAccount, patch),
+    signatures: (): Promise<Signature[]> => ipcRenderer.invoke(MAIL_IPC.signatures),
+    saveSignatures: (list: Signature[]): Promise<Signature[]> => ipcRenderer.invoke(MAIL_IPC.saveSignatures, list),
+    settings: (): Promise<MailSettings> => ipcRenderer.invoke(MAIL_IPC.settings),
+    saveSettings: (s: MailSettings): Promise<MailSettings> => ipcRenderer.invoke(MAIL_IPC.saveSettings, s),
+    outbox: (): Promise<OutboxItem[]> => ipcRenderer.invoke(MAIL_IPC.outbox),
+    outboxSend: (): Promise<MailResult<void>> => ipcRenderer.invoke(MAIL_IPC.outboxSend),
+    outboxRemove: (id: string): Promise<OutboxItem[]> => ipcRenderer.invoke(MAIL_IPC.outboxRemove, id),
+    onOutbox: (cb: (list: OutboxItem[]) => void) => on(MAIL_IPC.outboxChanged, cb),
+    onStatus: (cb: (s: MailStatus) => void) => on(MAIL_IPC.status, cb),
+    /** The network came back (from the window's online event). */
+    online: (): void => ipcRenderer.send(MAIL_IPC.online),
     saveAttachment: (id: string, folder: string, uid: number, index: number): Promise<MailResult<string>> => ipcRenderer.invoke(MAIL_IPC.saveAttachment, id, folder, uid, index),
     openAttachment: (id: string, folder: string, uid: number, index: number): Promise<MailResult<void>> => ipcRenderer.invoke(MAIL_IPC.openAttachment, id, folder, uid, index),
     onChanged: (cb: (c: { accountId: string; folder: string; flagsOnly?: boolean }) => void) => on(MAIL_IPC.changed, cb)

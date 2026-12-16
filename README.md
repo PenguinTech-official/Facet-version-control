@@ -159,13 +159,21 @@ for their tags and album art (inside the file, or `cover.jpg`/`folder.jpg` next 
 ## Elaris
 
 - **Accounts**: **Microsoft** (Outlook, Hotmail, Microsoft 365) and **Google** sign in through your browser (Elaris never
-  sees the password). Those need app IDs you register once: the gear at the bottom of the rail explains how.
+  sees the password). Those need app IDs you register once: **Mail settings** (the bottom of the rail) explains how.
   Gmail, Yahoo and iCloud also work with an **app password**, and **Other mail server** takes any IMAP and SMTP server
   (server names, ports, SSL/TLS or STARTTLS). Passwords and sign-ins are encrypted by Windows for your account only.
 - **Reading**: folders in the rail (unread counts), all folders under the tree button, search, older mail on request.
   Messages are cleaned of scripts and shown in a sandboxed frame; **pictures from the web stay hidden** until you
   click Show pictures, so senders can't tell you opened a message. Links open in your browser.
 - **Writing**: new, reply, reply all, forward, Cc/Bcc, attachments. On your own server a copy goes into Sent.
+  Replies keep the quoted message folded under your text (**Show quoted text** to edit it, **Remove** to drop it).
+- **Signatures**: Mail settings holds a library of named signatures with bold, italic, underline, links and a logo
+  (a picture under 200 KB, sent as part of the message so mail apps show it). Each account picks one for new mail
+  and one for replies and forwards; the **Signature** menu under a message you're writing switches it.
+- **Offline**: the Inbox's mail from the last 30 days (or 7 days, 3 months, a year: Mail settings) is kept on this PC,
+  along with every message you open. With no connection Elaris says so and shows what's saved; starring, moving and
+  deleting wait until you're back. Mail you send offline goes into the **Outbox** (the clock in the rail) and is sent
+  by itself when the connection returns (checked every 30 seconds), or with **Send now**.
 - New mail appears while Elaris is open. Elaris can be your Windows default for `mailto:` links.
 
 ## Shortcuts

@@ -23,6 +23,40 @@ export interface Account {
   user: string
   imap: ServerConfig
   smtp: ServerConfig
+  /** Signature ids for new mail and for replies and forwards ('' or missing: none). */
+  signatureNew?: string
+  signatureReply?: string
+}
+
+/** A named signature; html is cleaned (DOMPurify) when saved, text is its plain-text twin. */
+export interface Signature {
+  id: string
+  name: string
+  html: string
+  text: string
+}
+
+/** Mail settings beyond accounts. */
+export interface MailSettings {
+  /** Keep mail from this many days on the PC for reading offline (0: only what was opened). */
+  offlineDays: number
+}
+
+/** A message waiting in the Outbox (sent while offline). */
+export interface OutboxItem {
+  id: string
+  accountId: string
+  to: string
+  subject: string
+  queued: number
+  /** Why the last try failed (offline, or a server error). */
+  error?: string
+}
+
+/** An account went offline or came back. */
+export interface MailStatus {
+  accountId: string
+  offline: boolean
 }
 
 /** What the add-account form sends. The password never comes back to the UI. */
@@ -89,6 +123,10 @@ export interface Draft {
   bcc: string
   subject: string
   text: string
+  /** The quoted or forwarded message, kept under the signature. */
+  quote?: string
+  /** The signature to add ('' or missing: none). */
+  signatureId?: string
   attachments: string[]
   inReplyTo?: string
   references?: string[]
@@ -122,6 +160,20 @@ export const MAIL_IPC = {
   send: 'mail:send',
   saveAttachment: 'mail:save-attachment',
   openAttachment: 'mail:open-attachment',
+  updateAccount: 'mail:update-account',
+  signatures: 'mail:signatures',
+  saveSignatures: 'mail:save-signatures',
+  settings: 'mail:settings',
+  saveSettings: 'mail:save-settings',
+  outbox: 'mail:outbox',
+  outboxSend: 'mail:outbox-send',
+  outboxRemove: 'mail:outbox-remove',
+  /** The Outbox changed: OutboxItem[]. */
+  outboxChanged: 'mail:outbox-changed',
+  /** An account went offline or came back: MailStatus. */
+  status: 'mail:status',
+  /** The renderer saw the network come back. */
+  online: 'mail:online',
   /** New mail or other changes in a folder: { accountId, folder }. */
   changed: 'mail:changed'
 } as const
