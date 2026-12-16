@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Facet Editor">
+  <rect x="16" y="16" width="480" height="480" rx="112" fill="#12122A"/>
+  <polygon points="118,256 214,160 250,196 190,256" fill="#38BDF8"/>
+  <polygon points="118,256 190,256 250,316 214,352" fill="#0369A1"/>
+  <polygon points="394,256 298,160 262,196 322,256" fill="#7DD3FC"/>
+  <polygon points="394,256 322,256 262,316 298,352" fill="#0EA5E9"/>
+</svg>

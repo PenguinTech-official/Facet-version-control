@@ -1,0 +1,2064 @@
+import type React from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import {
+  ArrowDown,
+  ArrowLeft,
+  ArrowRight,
+  ArrowUp,
+  AppWindow,
+  ChevronRight,
+  ClipboardPaste,
+  Code,
+  Globe,
+  Copy,
+  Download,
+  Eye,
+  EyeOff,
+  FileArchive,
+  FilePlus,
+  FileText,
+  FolderOpen,
+  FolderPlus,
+  FolderSearch,
+  FolderTree,
+  Home,
+  Image as ImageIcon,
+  LayoutGrid,
+  Link,
+  List,
+  Monitor,
+  Network,
+  Music,
+  PackageOpen,
+  PanelRight,
+  Pencil,
+  Play,
+  Plus,
+  RotateCw,
+  Scissors,
+  Search,
+  ShieldCheck,
+  SquareArrowOutUpRight,
+  Trash2,
+  Video,
+  X,
+  type LucideIcon
+} from 'lucide-react'
+import { APPS } from '@shared/types'
+import { formatSize, type FileEntry, type FileStat, type OpResult, type Place } from '@shared/fs'
+import { ARCHIVE_EXTS, isArchiveName, type ArchiveProgress, type CreateOptions } from '@shared/archive'
+import type { SearchEvent } from '@shared/search'
+import { CompressDialog, PasswordDialog } from './ArchiveDialogs'
+import { JobsPanel, JobsSummary, useJobs } from './JobsPanel'
+import { NetworkPage } from './NetworkPage'
+import { AppIcon } from '../../components/AppIcon'
+import { NETWORK, splitUnc } from '@shared/network'
+import { Menu, type MenuEntry } from '../../components/Menu'
+import { ImageViewer } from './ImageViewer'
+import { isAmbiguous, isMedia as isMediaExt, isText, mediaUrl } from '@shared/media'
+import { TitleBar } from '../../components/TitleBar'
+import { isTyping, useAppKeys } from '../../hooks/useShortcuts'
+import { useStore } from '../../store'
+import { HardDrive, KIND_COLOR, KIND_ICON, kindOf, typeLabel } from './fileTypes'
+
+interface SearchState {
+  query: string
+  roots: string[]
+  hits: FileEntry[]
+  /** The first results of this search have come (until then the previous search's results stay, so typing doesn't flicker). */
+  fresh: boolean
+  done: boolean
+  total: number
+  ms: number
+  /** Names read so far, while folders are read for the first time. */
+  scanned: number
+  /** Answered from a saved index that's being checked again; better results follow. */
+  stale: boolean
+  error?: string
+}
+
+/** Where a search result is, relative to the folder searched ("" when it's right in it). */
+function locationOf(p: string, roots: string[]): string {
+  const parent = parentOf(p).replace(/[\\/]+$/, '')
+  for (const r of roots) {
+    const root = r.replace(/[\\/]+$/, '')
+    if (parent.toLowerCase() === root.toLowerCase()) return ''
+    if (parent.toLowerCase().startsWith(root.toLowerCase() + '\\')) return parent.slice(root.length + 1)
+  }
+  return parent
+}
+
+const count = (n: number, one: string): string => `${n.toLocaleString()} ${one}${n === 1 ? '' : 's'}`
+
+function searchStatus(s: SearchState): string {
+  if (s.error) return s.error
+  if (!s.done) return `Searching… ${count(s.hits.length, 'result')}${s.scanned ? ` · ${s.scanned.toLocaleString()} names read` : ''}`
+  const time = s.ms < 1000 ? `${s.ms} ms` : `${(s.ms / 1000).toFixed(1)} s`
+  return `${count(s.total, 'result')}${s.total > s.hits.length ? ` (first ${s.hits.length.toLocaleString()} shown)` : ''} · ${time}${s.stale ? ' · checking for changes…' : ''}`
+}
+
+/** "" is the This PC view (drives). */
+const THIS_PC = ''
+const READ_ONLY = "Vexa can change ZIP, 7z, TAR and WIM archives only. Copy files out, or use Extract."
+
+// Sizes the virtual list relies on; they must match .list-row, .grid-item and .files-list in styles.css.
+const ROW_H = 32
+const GRID_MIN_W = 112
+const GRID_H = 132
+const GRID_GAP = 4
+const LIST_PAD_X = 8
+const LIST_PAD_TOP = 4
+const GRID_PAD_TOP = 10
+/** Rows rendered above and below the visible ones, so fast scrolling doesn't show gaps. */
+const OVERSCAN = 6
+
+/** folder: search results, by the folder they're in. */
+type SortKey = 'name' | 'modified' | 'size' | 'type' | 'folder'
+interface Sort {
+  key: SortKey
+  asc: boolean
+}
+
+const PLACE_ICON: Record<Place['kind'], LucideIcon> = {
+  home: Home,
+  desktop: Monitor,
+  documents: FileText,
+  downloads: Download,
+  pictures: ImageIcon,
+  music: Music,
+  videos: Video,
+  drive: HardDrive
+}
+
+/** Media by extension, except .ts/.mts files small enough to be code (opening checks the content). */
+const isMedia = (p: string, size = 0): boolean => isMediaExt(p) && (!isAmbiguous(p) || size > 1024 * 1024)
+
+const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
+
+/**
+ * Explorer's order for lowercased names: numbers by value ("file 2" before "file 10"). Plain ASCII names are compared
+ * here, which is ~20x faster than Intl.Collator on a big folder's first sort; other names go to the collator.
+ */
+function naturalCompare(a: string, b: string): number {
+  let i = 0
+  let j = 0
+  while (i < a.length && j < b.length) {
+    const ca = a.charCodeAt(i)
+    const cb = b.charCodeAt(j)
+    if (ca > 127 || cb > 127) return collator.compare(a.slice(i), b.slice(j))
+    const da = ca >= 48 && ca <= 57
+    const db = cb >= 48 && cb <= 57
+    if (da && db) {
+      // Compare the two numbers: skip leading zeros, then the longer run is bigger, else digit by digit.
+      let si = i
+      let sj = j
+      while (si < a.length && a.charCodeAt(si) === 48) si++
+      while (sj < b.length && b.charCodeAt(sj) === 48) sj++
+      let ei = si
+      let ej = sj
+      while (ei < a.length && a.charCodeAt(ei) >= 48 && a.charCodeAt(ei) <= 57) ei++
+      while (ej < b.length && b.charCodeAt(ej) >= 48 && b.charCodeAt(ej) <= 57) ej++
+      if (ei - si !== ej - sj) return ei - si - (ej - sj)
+      for (let k = 0; k < ei - si; k++) {
+        const d = a.charCodeAt(si + k) - b.charCodeAt(sj + k)
+        if (d) return d
+      }
+      i = ei
+      j = ej
+      continue
+    }
+    if (ca !== cb && ASCII_RANK[ca] !== ASCII_RANK[cb]) return ASCII_RANK[ca] - ASCII_RANK[cb]
+    i++
+    j++
+  }
+  return a.length - i - (b.length - j)
+}
+
+/** Each ASCII character's place in the collator's order (punctuation, then digits, then letters; a = A). */
+const ASCII_RANK = (() => {
+  const chars = Array.from({ length: 128 }, (_, c) => String.fromCharCode(c))
+  const order = [...chars].sort((x, y) => collator.compare(x, y))
+  const rank = new Uint8Array(128)
+  let r = 0
+  order.forEach((ch, k) => {
+    if (k > 0 && collator.compare(order[k - 1], ch) !== 0) r++
+    rank[ch.charCodeAt(0)] = r
+  })
+  return rank
+})()
+const dateFmt = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' })
+const sep = (p: string): string => (p.includes('/') && !p.includes('\\') ? '/' : '\\')
+const join = (dir: string, name: string): string => (dir.endsWith('\\') || dir.endsWith('/') ? dir + name : dir + sep(dir) + name)
+
+function parentOf(p: string): string {
+  if (p === NETWORK) return THIS_PC
+  // \\server\share's parent is \\server; \\server's is the Network page.
+  const unc = splitUnc(p)
+  if (unc && !unc.share) return NETWORK
+  if (unc && p.replace(/[\\/]+$/, '').split(/[\\/]+/).filter(Boolean).length === 2) return `\\\\${unc.server}`
+  const trimmed = p.replace(/[\\/]+$/, '')
+  if (/^[a-z]:$/i.test(trimmed)) return THIS_PC // a drive's parent is This PC
+  const i = Math.max(trimmed.lastIndexOf('\\'), trimmed.lastIndexOf('/'))
+  if (i < 0) return THIS_PC
+  const up = trimmed.slice(0, i)
+  return /^[a-z]:$/i.test(up) ? up + '\\' : up || '/'
+}
+
+function crumbs(p: string): { name: string; path: string }[] {
+  if (!p) return []
+  if (p === NETWORK) return [{ name: 'Network', path: NETWORK }]
+  const unc = splitUnc(p)
+  if (unc) {
+    // \\server\share\folder: SERVER > share > folder
+    const parts = p.split(/[\\/]+/).filter(Boolean)
+    let acc = `\\\\${parts[0]}`
+    const out = [{ name: parts[0].toUpperCase(), path: acc }]
+    for (const part of parts.slice(1)) {
+      acc = `${acc}\\${part}`
+      out.push({ name: part, path: acc })
+    }
+    return out
+  }
+  const parts = p.split(/[\\/]+/).filter(Boolean)
+  const out: { name: string; path: string }[] = []
+  let acc = p.startsWith('/') ? '/' : ''
+  for (const [i, part] of parts.entries()) {
+    acc = i === 0 ? (/^[a-z]:$/i.test(part) ? part + '\\' : acc + part) : join(acc, part)
+    out.push({ name: i === 0 && /^[a-z]:$/i.test(part) ? `${part.toUpperCase()}\\` : part, path: acc })
+  }
+  return out
+}
+
+interface Menu {
+  x: number
+  y: number
+  /** Entry right-clicked; null for the folder background. */
+  target: FileEntry | null
+}
+
+/**
+ * zyvera: Zyvera, the archive manager. The same view, without the sidebar and kept inside one archive;
+ * folders outside it open in Vexa.
+ */
+export default function FilesApp({ zyvera = false }: { zyvera?: boolean } = {}) {
+  const settings = useStore((s) => s.settings)
+  const update = useStore((s) => s.updateSettings)
+  const launchFiles = useStore((s) => s.launch.files)
+  /** Zyvera: the archive this window shows (null: the start screen). */
+  const [zyveraRoot, setZyveraRoot] = useState<string | null>(zyvera ? (launchFiles[0] ?? null) : null)
+  const zyveraRootRef = useRef(zyveraRoot)
+  zyveraRootRef.current = zyveraRoot
+
+  const [places, setPlaces] = useState<Place[]>([])
+  const [path, setPath] = useState<string | null>(null)
+  const [entries, setEntries] = useState<FileEntry[]>([])
+  const [error, setError] = useState('')
+  const [loading, setLoading] = useState(false)
+  const [history, setHistory] = useState<{ stack: string[]; i: number }>({ stack: [], i: -1 })
+  const [selected, setSelected] = useState<Set<string>>(new Set())
+  const [anchor, setAnchor] = useState<string | null>(null)
+  /** The item the keyboard last moved to (Shift+arrows extend from the anchor to here). */
+  const [cursor, setCursor] = useState<string | null>(null)
+  const [sort, setSort] = useState<Sort>({ key: 'name', asc: true })
+  const [filter, setFilter] = useState('')
+  /** The search box looks in every subfolder too (else it only filters this folder). Remembered. */
+  const [deep, setDeep] = useState(() => localStorage.getItem('facet.vexa.searchDeep') !== '0')
+  /** Results of searching subfolders: while the box has text and `deep` is on. */
+  const [search, setSearch] = useState<SearchState | null>(null)
+  /** The user sorted the results by a column (else they're best match first). */
+  const [searchSorted, setSearchSorted] = useState(false)
+  /** Bumped to search again (after a file operation changed what's there). */
+  const [searchNonce, setSearchNonce] = useState(0)
+  const searchId = useRef(0)
+  /** An item to select and scroll to once its folder has loaded ("Open file location"). */
+  const revealRef = useRef<string | null>(null)
+  const [editingPath, setEditingPath] = useState(false)
+  const [renaming, setRenaming] = useState<string | null>(null)
+  const [menu, setMenu] = useState<Menu | null>(null)
+  /** fromArchive: the items are inside an archive, so pasting extracts them. */
+  const [clipboard, setClipboard] = useState<{ paths: string[]; cut: boolean; fromArchive?: boolean } | null>(null)
+  const [showPreview, setShowPreview] = useState(true)
+  const [notice, setNotice] = useState<{ text: string; error?: boolean } | null>(null)
+  const [confirmDelete, setConfirmDelete] = useState<string[] | null>(null)
+  /** The archive the current folder is in, or null for a normal folder. */
+  const [archive, setArchive] = useState<string | null>(null)
+  /** The archive can be changed (ZIP, 7z, TAR, WIM); RAR, ISO and the rest are read-only. */
+  const [editable, setEditable] = useState(false)
+  /** Items to put in a new archive ("Add to archive" dialog). */
+  const [compressItems, setCompressItems] = useState<FileEntry[] | null>(null)
+  /** Items to delete from the archive (permanently: confirm first). */
+  const [confirmRemove, setConfirmRemove] = useState<string[] | null>(null)
+  /** The password prompt; answer() settles the promise askPassword returned. */
+  const [pwAsk, setPwAsk] = useState<{ archive: string; error?: string; busy?: boolean; answer(ok: boolean): void } | null>(null)
+  const [progress, setProgress] = useState<ArchiveProgress | null>(null)
+  const busy = useRef(0)
+  // Copy, move, delete and archive jobs, shown in the panel above the status bar.
+  const [jobsOpen, setJobsOpen] = useState(true)
+  const [dismissed, setDismissed] = useState<Set<number>>(new Set())
+  const allJobs = useJobs((j) => j.state === 'failed' && setJobsOpen(true))
+  const jobs = allJobs.filter((j) => !dismissed.has(j.id))
+  /** The PDF shown over the file list (path is a real file: inside an archive, the extracted copy). */
+  const [viewer, setViewer] = useState<{ entry: FileEntry; path: string } | null>(null)
+  /** The image viewer: every image in the folder, and the one shown. */
+  const [images, setImages] = useState<{ list: FileEntry[]; index: number } | null>(null)
+
+  const listRef = useRef<HTMLDivElement>(null)
+  const filterRef = useRef<HTMLInputElement>(null)
+
+  const say = (text: string, isError = false): void => setNotice({ text, error: isError })
+  useEffect(() => {
+    if (!notice) return
+    const t = setTimeout(() => setNotice(null), 4000)
+    return () => clearTimeout(t)
+  }, [notice])
+
+  // ---------- loading ----------
+
+  const refreshPlaces = useCallback(() => window.facet.fs.places().then(setPlaces), [])
+
+  /** Shows the password prompt; true once the archive is unlocked, false if the user cancels. */
+  const askPassword = useCallback(
+    (archivePath: string): Promise<boolean> =>
+      new Promise((resolve) => {
+        setPwAsk({
+          archive: archivePath,
+          answer: (ok) => {
+            setPwAsk(null)
+            resolve(ok)
+          }
+        })
+      }),
+    []
+  )
+
+  const load = useCallback(
+    async (dir: string, keepSelection = false): Promise<void> => {
+      if (dir === THIS_PC || dir === NETWORK) {
+        setEntries([])
+        setError('')
+        setArchive(null)
+        setEditable(false)
+        refreshPlaces()
+        return
+      }
+      setLoading(true)
+      const res = await window.facet.fs.list(dir)
+      setLoading(false)
+      setEntries(res.entries)
+      setError(res.error ?? '')
+      setArchive(res.archive ?? null)
+      setEditable(!!res.editable)
+      if (!keepSelection) setSelected(new Set(revealRef.current ? [revealRef.current] : []))
+      window.facet.fs.watch(dir)
+      // A big folder came back with names only: fill in sizes and dates.
+      if (res.partial) {
+        const full = await window.facet.fs.list(dir, true)
+        if (pathRef.current === dir && !full.error) setEntries(full.entries)
+      }
+      // A 7z with hidden file names: ask for the password, then list it.
+      if (res.needsPassword && res.archive && (await askPassword(res.archive)) && pathRef.current === dir) return load(dir, keepSelection)
+    },
+    [refreshPlaces, askPassword]
+  )
+
+  const navigate = useCallback(
+    (dir: string, push = true) => {
+      // Zyvera stays inside its archive: anything outside opens in Vexa.
+      const root = zyveraRootRef.current
+      if (zyvera && root && dir.toLowerCase() !== root.toLowerCase() && !dir.toLowerCase().startsWith(root.toLowerCase() + '\\')) {
+        if (dir && dir !== THIS_PC && dir !== NETWORK) window.facet.openApp('files', [dir])
+        return
+      }
+      setViewer(null)
+      setImages(null)
+      setCursor(null)
+      if (listRef.current) listRef.current.scrollTop = 0
+      setPath(dir)
+      setFilter('')
+      setEditingPath(false)
+      setRenaming(null)
+      if (push) setHistory((h) => ({ stack: [...h.stack.slice(0, h.i + 1), dir], i: h.i + 1 }))
+      load(dir)
+    },
+    [load]
+  )
+
+  useEffect(() => {
+    refreshPlaces().then(() => undefined)
+    // Start in the folder given on the command line, else the home folder.
+    window.facet.fs.places().then((ps) => {
+      if (zyvera) {
+        if (zyveraRootRef.current) navigate(zyveraRootRef.current)
+        return
+      }
+      const start = launchFiles[0] ?? ps.find((p) => p.kind === 'home')?.path ?? THIS_PC
+      navigate(start)
+    })
+    return window.facet.onOpenFiles((files) => files[0] && navigate(files[0]))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  // Live refresh when the folder changes on disk.
+  const pathRef = useRef(path)
+  pathRef.current = path
+  useEffect(
+    () =>
+      window.facet.fs.onChanged(async (dir, names) => {
+        if (dir !== pathRef.current) return
+        if (!names) return load(dir, true)
+        // Only the changed files: a download growing in a 20,000-file folder shouldn't re-read all of them.
+        const fresh = await window.facet.fs.entries(dir, names)
+        if (dir !== pathRef.current) return
+        setEntries((prev) => {
+          const byName = new Map(prev.map((e) => [e.name.toLowerCase(), e]))
+          names.forEach((n, i) => {
+            const e = fresh[i]
+            if (e) byName.set(n.toLowerCase(), e)
+            else byName.delete(n.toLowerCase())
+          })
+          return [...byName.values()]
+        })
+      }),
+    [load]
+  )
+
+  useEffect(() => {
+    const name = path === THIS_PC ? 'This PC' : path === NETWORK ? 'Network' : crumbs(path ?? '').pop()?.name
+    const app = APPS[zyvera ? 'archiver' : 'files'].name
+    document.title = name ? `${name} — ${app}` : app
+  }, [path])
+
+  const go = (step: 1 | -1): void => {
+    const i = history.i + step
+    if (i < 0 || i >= history.stack.length) return
+    setHistory({ ...history, i })
+    navigate(history.stack[i], false)
+  }
+  const up = (): void => {
+    if (path) navigate(parentOf(path))
+  }
+
+  // ---------- view ----------
+
+  // ---------- search in subfolders ----------
+
+  // The Network page and a computer's list of shared folders can only be filtered, not searched.
+  const searchRoots = useMemo(() => (path === THIS_PC ? places.filter((p) => p.kind === 'drive').map((p) => p.path) : path && path !== NETWORK && !(splitUnc(path) && !splitUnc(path)?.share) ? [path] : []), [path, places])
+  const searching = deep && !archive && path !== null && searchRoots.length > 0 && filter.trim().length > 0
+
+  useEffect(() => {
+    if (!searching || !searchRoots.length) {
+      if (searchId.current) window.facet.search.cancel()
+      searchId.current = 0
+      setSearch(null)
+      setSearchSorted(false)
+      setSort((s) => (s.key === 'folder' ? { key: 'name', asc: true } : s)) // folders have no Folder column
+      return
+    }
+    const query = filter.trim()
+    // A short pause while typing; the folder's own matches show meanwhile.
+    const t = setTimeout(() => {
+      const id = searchId.current + 1
+      searchId.current = id
+      setSearch((s) => ({ query, roots: searchRoots, hits: s?.hits ?? [], fresh: false, done: false, total: 0, ms: 0, scanned: 0, stale: false }))
+      window.facet.search.start({ id, roots: searchRoots, query, hidden: settings.filesShowHidden })
+    }, 50)
+    return () => clearTimeout(t)
+  }, [searching, filter, searchRoots, settings.filesShowHidden, searchNonce])
+
+  useEffect(
+    () =>
+      window.facet.search.onEvent((e: SearchEvent) => {
+        if (e.id !== searchId.current) return
+        setSearch((s) => {
+          if (!s) return s
+          if (e.kind === 'hits') return { ...s, hits: s.fresh ? [...s.hits, ...e.hits] : e.hits, fresh: true, scanned: e.scanned }
+          if (e.kind === 'progress') return { ...s, hits: s.fresh ? s.hits : [], fresh: true, scanned: e.scanned }
+          if (e.kind === 'done') return { ...s, hits: e.hits, fresh: true, done: true, total: e.total, ms: e.ms, stale: e.stale }
+          if (e.kind === 'details') {
+            const byPath = new Map(e.entries.map((x) => [x.path, x]))
+            return { ...s, hits: s.hits.map((h) => byPath.get(h.path) ?? h) }
+          }
+          return { ...s, done: true, error: e.error }
+        })
+      }),
+    []
+  )
+
+  /** Goes to the folder a search result is in, with it selected. */
+  const openLocation = (p: string): void => {
+    revealRef.current = p
+    navigate(parentOf(p))
+  }
+
+  /** Searches again shortly (after a file operation: the index sees the change through its watcher). */
+  const refreshSearch = (): void => {
+    if (search) setTimeout(() => setSearchNonce((n) => n + 1), 250)
+  }
+
+  const shown = useMemo(() => {
+    if (search && !searchSorted) return search.hits // best match first
+    const q = filter.trim().toLowerCase()
+    const list = search ? search.hits : entries.filter((e) => (settings.filesShowHidden || !e.hidden) && (!q || e.name.toLowerCase().includes(q)))
+    const dir = sort.asc ? 1 : -1
+    // Work out each sort key once, not on every comparison (a 20,000-file folder makes ~300,000 of them).
+    const keyed = list.map((e) => ({ e, name: e.name.toLowerCase(), type: sort.key === 'type' ? typeLabel(e) : sort.key === 'folder' ? parentOf(e.path).toLowerCase() : '' }))
+    keyed.sort((x, y) => {
+      const a = x.e
+      const b = y.e
+      if (sort.key !== 'folder' && a.isDir !== b.isDir) return a.isDir ? -1 : 1 // folders first
+      let c = 0
+      if (sort.key === 'modified') c = a.modified - b.modified
+      else if (sort.key === 'size') c = a.size - b.size
+      else if (sort.key === 'type') c = x.type < y.type ? -1 : x.type > y.type ? 1 : 0
+      else if (sort.key === 'folder') c = naturalCompare(x.type, y.type)
+      return (c || naturalCompare(x.name, y.name)) * dir
+    })
+    return keyed.map((k) => k.e)
+  }, [entries, filter, sort, settings.filesShowHidden, search, searchSorted])
+
+  /** Position of each shown entry, by path. */
+  const indexOf = useMemo(() => new Map(shown.map((e, i) => [e.path, i])), [shown])
+  /** The list is in a column's order (search results start in best-match order). */
+  const sorted = !search || searchSorted
+  const selectedEntries = useMemo(() => shown.filter((e) => selected.has(e.path)), [shown, selected])
+  const focus = selectedEntries.length === 1 ? selectedEntries[0] : null
+  const cutPaths = useMemo(() => new Set(clipboard?.cut ? clipboard.paths : []), [clipboard])
+
+  // ---------- virtual list: only the rows in view (plus a margin) are rendered ----------
+
+  const listView = settings.filesView !== 'grid'
+  const headRef = useRef<HTMLDivElement>(null)
+  const [viewport, setViewport] = useState({ top: 0, height: 600, width: 800 })
+  useLayoutEffect(() => {
+    const el = listRef.current
+    if (!el) return
+    let frame = 0
+    const measure = (): void => {
+      cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(() => setViewport({ top: el.scrollTop, height: el.clientHeight, width: el.clientWidth }))
+    }
+    const ro = new ResizeObserver(measure)
+    ro.observe(el)
+    el.addEventListener('scroll', measure, { passive: true })
+    measure()
+    return () => {
+      cancelAnimationFrame(frame)
+      ro.disconnect()
+      el.removeEventListener('scroll', measure)
+    }
+  }, [])
+  const cols = listView ? 1 : Math.max(1, Math.floor((viewport.width - LIST_PAD_X * 2 + GRID_GAP) / (GRID_MIN_W + GRID_GAP)))
+  const rowH = listView ? ROW_H : GRID_H + GRID_GAP
+  /** Space above the first row: the list padding, plus the column headers in details view. */
+  const headH = listView ? LIST_PAD_TOP + (headRef.current?.offsetHeight ?? 31) + 2 : GRID_PAD_TOP
+  const totalRows = Math.ceil(shown.length / cols)
+  const firstRow = Math.max(0, Math.floor((viewport.top - headH) / rowH) - OVERSCAN)
+  const lastRow = Math.min(totalRows, Math.ceil((viewport.top + viewport.height - headH) / rowH) + OVERSCAN)
+  const visible = shown.slice(firstRow * cols, lastRow * cols)
+
+  /** Scrolls just enough to show the entry at index i. */
+  const scrollToIndex = (i: number): void => {
+    const el = listRef.current
+    if (!el || i < 0) return
+    const top = headH + Math.floor(i / cols) * rowH
+    const stickyHead = listView ? headH : 0
+    if (top - stickyHead < el.scrollTop) el.scrollTop = top - stickyHead
+    else if (top + rowH > el.scrollTop + el.clientHeight) el.scrollTop = top + rowH - el.clientHeight
+  }
+  const scrollToPath = (p: string): void => scrollToIndex(indexOf.get(p) ?? -1)
+  // An item being renamed (a new folder, a new archive) must be on screen to show its name box.
+  useEffect(() => {
+    if (renaming) scrollToPath(renaming)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [renaming, indexOf])
+  // "Open file location": once the folder is listed, show the item.
+  useEffect(() => {
+    const p = revealRef.current
+    if (!p || !indexOf.has(p)) return
+    revealRef.current = null
+    setAnchor(p)
+    setCursor(p)
+    scrollToPath(p)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [indexOf])
+
+  const setSortKey = (key: SortKey): void => {
+    // Search results start best match first; the first click sorts them by that column.
+    if (search && !searchSorted) {
+      setSearchSorted(true)
+      setSort({ key, asc: key === 'name' || key === 'type' })
+      return
+    }
+    setSort((s) => ({ key, asc: s.key === key ? !s.asc : key === 'name' || key === 'type' }))
+  }
+
+  // ---------- selection ----------
+
+  const select = (e: FileEntry, ev: React.MouseEvent | React.KeyboardEvent): void => {
+    if (ev.shiftKey && anchor) {
+      const a = indexOf.get(anchor) ?? 0
+      const b = indexOf.get(e.path) ?? 0
+      const [lo, hi] = a < b ? [a, b] : [b, a]
+      const range = shown.slice(lo, hi + 1).map((x) => x.path)
+      setSelected(new Set(ev.ctrlKey ? [...selected, ...range] : range))
+      setCursor(e.path)
+      return
+    }
+    setCursor(e.path)
+    if (ev.ctrlKey || ev.metaKey) {
+      const next = new Set(selected)
+      if (next.has(e.path)) next.delete(e.path)
+      else next.add(e.path)
+      setSelected(next)
+    } else setSelected(new Set([e.path]))
+    setAnchor(e.path)
+  }
+
+  const moveSelection = (step: number, ev: KeyboardEvent): void => {
+    if (!shown.length) return
+    // Move from the cursor (the item last moved to), so Shift+Down keeps growing the range from the anchor.
+    const from = cursor ?? anchor
+    const cur = from ? indexOf.get(from) ?? -1 : -1
+    const i = Math.max(0, Math.min(shown.length - 1, cur < 0 ? 0 : cur + step))
+    const e = shown[i]
+    if (ev.shiftKey && anchor) {
+      const a = indexOf.get(anchor) ?? i
+      const [lo, hi] = a < i ? [a, i] : [i, a]
+      setSelected(new Set(shown.slice(lo, hi + 1).map((x) => x.path)))
+    } else {
+      setSelected(new Set([e.path]))
+      setAnchor(e.path)
+    }
+    setCursor(e.path)
+    scrollToIndex(i)
+  }
+
+  // ---------- actions ----------
+
+  /**
+   * Runs an archive job with progress in the status bar; resolves to the paths it made, or null if it failed.
+   * If the archive turns out to need a password, asks for it and runs the job again.
+   */
+  const job = async (label: string, start: () => Promise<OpResult>, done?: string): Promise<string[] | null> => {
+    busy.current++
+    setProgress({ label, percent: -1 })
+    try {
+      let r = await start()
+      while (!r.ok && r.needsPassword) {
+        setProgress(null)
+        if (!(await askPassword(r.needsPassword))) return null
+        setProgress({ label, percent: -1 })
+        r = await start()
+      }
+      if (!r.ok) {
+        say(r.error, r.error !== 'Cancelled.')
+        return null
+      }
+      if (done) say(done)
+      if (path) load(path, true)
+      return r.paths ?? []
+    } finally {
+      if (--busy.current === 0) setProgress(null)
+    }
+  }
+  useEffect(() => window.facet.archive.onProgress((p) => busy.current > 0 && setProgress(p)), [])
+  // Esc / Alt+Left pressed inside the PDF viewer's frame come back from the main process.
+  useEffect(() => window.facet.onForwardedKey((k) => window.dispatchEvent(new KeyboardEvent('keydown', { ...k, bubbles: true, cancelable: true }))), [])
+
+  /** A real file for an entry: inside an archive, a temporary extracted copy. */
+  const realPath = async (e: FileEntry): Promise<string | null> => (archive ? ((await job('Opening', () => window.facet.archive.open(e.path)))?.[0] ?? null) : e.path)
+
+  const open = async (e: FileEntry): Promise<void> => {
+    if (e.isDir) return navigate(e.path)
+    if (isArchiveName(e.name) && !archive) return navigate(e.path) // archives open like folders
+    if (kindOf(e) === 'image') {
+      // Browse every image in the folder, in the order shown (the viewer extracts them from archives one by one).
+      const list = shown.filter((x) => kindOf(x) === 'image')
+      return setImages({ list, index: Math.max(0, list.findIndex((x) => x.path === e.path)) })
+    }
+    const p = await realPath(e)
+    if (!p) return
+    if (isArchiveName(e.name)) return navigate(p) // an archive inside an archive: browse the extracted copy
+    if (kindOf(e) === 'pdf') return setViewer({ entry: e, path: p })
+    if (isAmbiguous(p)) {
+      // .ts / .mts: binary means video, text means TypeScript.
+      const text = await window.facet.fs.readText(p, 4096)
+      return window.facet.openApp(text ? 'editor' : 'player', [p])
+    }
+    if (isMedia(p)) return window.facet.openApp('player', [p])
+    if (isText(p)) return window.facet.openApp('editor', [p])
+    const err = await window.facet.fs.open(p)
+    if (err) say(err, true)
+  }
+
+  const openDefault = async (list: FileEntry[]): Promise<void> => {
+    for (const e of list.slice(0, 10)) {
+      const p = await realPath(e)
+      const err = p && (await window.facet.fs.open(p))
+      if (err) say(err, true)
+    }
+  }
+
+  const items = (n: number): string => (n === 1 ? '1 item' : `${n} items`)
+
+  /** Extracts the selected items (inside an archive) or the selected archives (outside) into a folder the user picks. */
+  const extractTo = async (list: FileEntry[]): Promise<void> => {
+    const [dest] = await window.facet.fs.pick({ folders: true })
+    if (!dest) return
+    const name = dest.split(/[\\/]/).filter(Boolean).pop() ?? dest
+    if (archive) {
+      await job('Extracting', () => window.facet.archive.extract(list.map((e) => e.path), dest), `Extracted ${items(list.length)} to ${name}`)
+      return
+    }
+    for (const e of list.filter((x) => !x.isDir && isArchiveName(x.name))) {
+      if (!(await job('Extracting', () => window.facet.archive.extractAll(e.path, dest), `Extracted ${e.name} to ${name}`))) return
+    }
+  }
+
+  /** Extracts archives into a folder named after each one, next to it. Inside an archive: the whole archive. */
+  const extractHere = async (list: FileEntry[]): Promise<void> => {
+    const targets = archive ? [archive] : list.filter((x) => !x.isDir && isArchiveName(x.name)).map((x) => x.path)
+    let made: string[] = []
+    for (const a of targets) {
+      const r = await job('Extracting', () => window.facet.archive.extractAll(a), `Extracted ${a.split(/[\\/]/).pop()}`)
+      if (!r) return
+      made = [...made, ...r]
+    }
+    if (!archive && made.length) setSelected(new Set(made))
+  }
+
+  /** Makes a new archive. quick: a ZIP next to the items, named like Explorer does, then rename it. */
+  const compress = async (list: FileEntry[], opts?: CreateOptions): Promise<void> => {
+    if (archive) return say('Extract these files first, then compress them.', true)
+    if (!list.length) return
+    setCompressItems(null)
+    const quick = !opts
+    const made = await job('Compressing', () => window.facet.archive.create(list.map((e) => e.path), opts ?? { name: '', format: 'zip', level: 5 }))
+    const first = made?.[0]
+    if (!first) return
+    const inHere = path && parentOf(first).toLowerCase() === path.toLowerCase()
+    if (inHere) {
+      setSelected(new Set([first]))
+      setAnchor(first)
+      if (quick) setRenaming(first) // like Explorer: name the new ZIP right away
+    }
+    if (!quick) say(`Created ${first.split(/[\\/]/).pop()}${inHere ? '' : ` in ${parentOf(first)}`}`)
+  }
+
+  const testArchive = async (archivePath: string): Promise<void> => {
+    const name = archivePath.split(/[\\/]/).pop()
+    await job('Testing', () => window.facet.archive.test(archivePath), `${name}: no errors found`)
+  }
+
+  /** Puts files (from disk or another archive) into the archive folder shown. cut: then moves the originals to the Recycle Bin. */
+  const addToArchive = async (paths: string[], cut = false): Promise<void> => {
+    if (!path || !archive) return
+    if (!editable) return say(READ_ONLY, true)
+    if (!paths.length) return
+    const made = await job('Adding', () => window.facet.archive.add(paths, path), `Added ${items(paths.length)} to ${archive.split(/[\\/]/).pop()}`)
+    if (!made) return
+    setSelected(new Set(made))
+    if (cut) await window.facet.fs.trash(paths.filter((p) => !p.toLowerCase().startsWith(archive.toLowerCase() + '\\')))
+  }
+
+  const removeFromArchive = async (paths: string[]): Promise<void> => {
+    setConfirmRemove(null)
+    await job('Deleting', () => window.facet.archive.remove(paths), `Deleted ${items(paths.length)} from the archive`)
+  }
+
+  const run = async (p: Promise<{ ok: boolean; error?: string; paths?: string[] }>, done?: string): Promise<string[] | null> => {
+    const r = (await p) as { ok: true; paths?: string[] } | { ok: false; error: string }
+    if (!r.ok) {
+      // Cancelled from the progress panel: what finished stays, so show it.
+      if (r.error === 'Cancelled.') say('Cancelled')
+      else say(r.error, true)
+      if (path) load(path, true)
+      return null
+    }
+    if (done) say(done)
+    if (path) load(path, true)
+    refreshSearch()
+    return r.paths ?? []
+  }
+
+  const newFolder = async (): Promise<void> => {
+    if (!path) return
+    setFilter('') // the new folder is made here, not among search results
+    if (archive && !editable) return say(READ_ONLY, true)
+    const made = archive ? await job('Adding', () => window.facet.archive.mkdir(path, 'New folder')) : await run(window.facet.fs.mkdir(path, 'New folder'))
+    if (made?.[0]) {
+      setSelected(new Set([made[0]]))
+      setRenaming(made[0])
+    }
+  }
+  const newFile = async (): Promise<void> => {
+    if (!path) return
+    setFilter('')
+    if (archive) return say('To add a file to an archive, make it in a folder, then copy it in.', true)
+    const made = await run(window.facet.fs.newFile(path, 'New text file.txt'))
+    if (made?.[0]) {
+      setSelected(new Set([made[0]]))
+      setRenaming(made[0])
+    }
+  }
+
+  const rename = async (e: FileEntry, name: string): Promise<void> => {
+    setRenaming(null)
+    if (!name.trim() || name === e.name) return
+    const r = archive ? await job('Renaming', () => window.facet.archive.rename(e.path, name.trim())) : await run(window.facet.fs.rename(e.path, name.trim()))
+    if (r?.[0]) setSelected(new Set([r[0]]))
+  }
+
+  const startRename = (e: FileEntry | null): void => {
+    if (!e) return
+    if (archive && !editable) return say(READ_ONLY, true)
+    setRenaming(e.path)
+  }
+
+  const trash = async (paths: string[]): Promise<void> => {
+    setConfirmDelete(null)
+    if (!paths.length) return
+    if (archive) {
+      // Archives have no Recycle Bin: ask first.
+      if (!editable) return say(READ_ONLY, true)
+      return setConfirmRemove(paths)
+    }
+    await run(window.facet.fs.trash(paths), `Moved ${paths.length === 1 ? '1 item' : `${paths.length} items`} to the Recycle Bin`)
+  }
+
+  const copy = (cut: boolean): void => {
+    const paths = selectedEntries.map((e) => e.path)
+    if (!paths.length) return
+    if (cut && archive) return say('Files in an archive can be copied, not cut. Delete them after pasting.', true)
+    setClipboard({ paths, cut, fromArchive: !!archive })
+    say(`${cut ? 'Cut' : 'Copied'} ${paths.length === 1 ? selectedEntries[0].name : `${paths.length} items`}`)
+  }
+
+  const paste = async (): Promise<void> => {
+    if (!clipboard || !path) return
+    if (archive) {
+      await addToArchive(clipboard.paths, clipboard.cut)
+      if (clipboard.cut) setClipboard(null)
+      return
+    }
+    if (clipboard.fromArchive) {
+      const made = await job('Extracting', () => window.facet.archive.extract(clipboard.paths, path), `Extracted ${items(clipboard.paths.length)}`)
+      if (made) setSelected(new Set(made))
+      return
+    }
+    const op = clipboard.cut ? window.facet.fs.move(clipboard.paths, path) : window.facet.fs.copy(clipboard.paths, path)
+    const n = clipboard.paths.length
+    const made = await run(op, `${clipboard.cut ? 'Moved' : 'Copied'} ${n === 1 ? '1 item' : `${n} items`}`)
+    if (made) {
+      setSelected(new Set(made))
+      if (clipboard.cut) setClipboard(null)
+    }
+  }
+
+  // ---------- keyboard ----------
+
+  useAppKeys((ev) => {
+    if (images) return false // the image viewer handles its own keys
+    if (viewer) {
+      // The PDF viewer is open: these close it; everything else belongs to the viewer, not the file list.
+      if (ev.key === 'Escape' || ev.key === 'Backspace' || (ev.altKey && (ev.key === 'ArrowLeft' || ev.key === 'ArrowUp'))) {
+        setViewer(null)
+        return true
+      }
+      return false
+    }
+    if (isTyping(ev)) {
+      if (ev.key === 'Escape' && document.activeElement === filterRef.current) {
+        setFilter('')
+        filterRef.current?.blur()
+        return true
+      }
+      return false
+    }
+    const k = ev.key.toLowerCase()
+    const ctrl = ev.ctrlKey || ev.metaKey
+    // Backspace leaves the search results (back to the folder), as Esc does.
+    if (search && !ctrl && !ev.altKey && (k === 'backspace' || (k === 'escape' && !clipboard))) {
+      setFilter('')
+      listRef.current?.focus()
+      return true
+    }
+    if (ev.altKey && k === 'arrowleft') go(-1)
+    else if (ev.altKey && k === 'arrowright') go(1)
+    else if ((ev.altKey && k === 'arrowup') || k === 'backspace') up()
+    else if (ctrl && k === 'l') setEditingPath(true)
+    else if (ctrl && k === 'f') filterRef.current?.focus()
+    else if (ctrl && k === 'a') setSelected(new Set(shown.map((e) => e.path)))
+    else if (ctrl && k === 'c') copy(false)
+    else if (ctrl && k === 'x') copy(true)
+    else if (ctrl && k === 'v') paste()
+    else if (ctrl && ev.shiftKey && k === 'n') newFolder()
+    else if (ctrl && ev.shiftKey && k === 'c') window.facet.fs.copyPath(selectedEntries.map((e) => e.path))
+    else if (k === 'f5' || (ctrl && k === 'r')) path !== null && load(path, true)
+    else if (k === 'f2' && focus) startRename(focus)
+    else if (k === 'delete' && selectedEntries.length) {
+      if (ev.shiftKey && !archive) setConfirmDelete(selectedEntries.map((e) => e.path))
+      else trash(selectedEntries.map((e) => e.path))
+    } else if (k === 'enter' && selectedEntries.length) {
+      if (ev.altKey) setShowPreview(true)
+      else if (ctrl && search && focus) openLocation(focus.path)
+      else selectedEntries.slice(0, 10).forEach(open)
+    } else if (k === 'arrowdown') moveSelection(cols, ev)
+    else if (k === 'arrowup') moveSelection(-cols, ev)
+    else if (k === 'pagedown') moveSelection(cols * Math.max(1, Math.floor(viewport.height / rowH) - 1), ev)
+    else if (k === 'pageup') moveSelection(-cols * Math.max(1, Math.floor(viewport.height / rowH) - 1), ev)
+    else if (k === 'arrowright' && settings.filesView === 'grid') moveSelection(1, ev)
+    else if (k === 'arrowleft' && settings.filesView === 'grid') moveSelection(-1, ev)
+    else if (k === 'home') moveSelection(-shown.length, ev)
+    else if (k === 'end') moveSelection(shown.length, ev)
+    else if (k === 'escape') {
+      if (menu) setMenu(null)
+      else setSelected(new Set())
+    } else if (k.length === 1 && !ctrl && !ev.altKey && /\S/.test(k)) {
+      // Type to jump to the next file starting with that letter.
+      const cur = anchor ? indexOf.get(anchor) ?? -1 : -1
+      let hit = -1
+      for (let n = 1; n <= shown.length && hit < 0; n++) {
+        const i = (cur + n) % shown.length
+        if (shown[i].name.toLowerCase().startsWith(k)) hit = i
+      }
+      if (hit < 0) return false
+      const p = shown[hit].path
+      setSelected(new Set([p]))
+      setAnchor(p)
+      setCursor(p)
+      scrollToIndex(hit)
+    } else return false
+    return true
+  })
+
+  // ---------- context menu ----------
+
+  const onContext = (ev: React.MouseEvent, e: FileEntry | null): void => {
+    ev.preventDefault()
+    if (e && !selected.has(e.path)) {
+      setSelected(new Set([e.path]))
+      setAnchor(e.path)
+    }
+    if (!e) setSelected(new Set())
+    setMenu({ x: ev.clientX, y: ev.clientY, target: e })
+  }
+
+  useEffect(() => {
+    if (!menu) return
+    const close = (): void => setMenu(null)
+    window.addEventListener('blur', close)
+    window.addEventListener('resize', close)
+    return () => {
+      window.removeEventListener('blur', close)
+      window.removeEventListener('resize', close)
+    }
+  }, [menu])
+
+  // App commands for the palette.
+  useEffect(() => {
+    useStore.getState().setAppCommands([
+      { id: 'new-folder', label: 'New folder', group: 'Files', icon: FolderPlus, shortcut: 'Ctrl Shift N', run: newFolder },
+      { id: 'new-file', label: 'New text file', group: 'Files', icon: FilePlus, run: newFile },
+      { id: 'toggle-hidden', label: settings.filesShowHidden ? 'Hide hidden files' : 'Show hidden files', group: 'View', icon: settings.filesShowHidden ? EyeOff : Eye, run: () => update({ filesShowHidden: !settings.filesShowHidden }) },
+      { id: 'view-list', label: 'Details view', group: 'View', icon: List, run: () => update({ filesView: 'list' }) },
+      { id: 'view-grid', label: 'Icons view', group: 'View', icon: LayoutGrid, run: () => update({ filesView: 'grid' }) },
+      { id: 'preview', label: showPreview ? 'Hide preview' : 'Show preview', group: 'View', icon: PanelRight, run: () => setShowPreview((x) => !x) },
+      ...(archive ? [{ id: 'extract-all', label: 'Extract this archive', group: 'Files', icon: PackageOpen, run: () => extractHere([]) }] : []),
+      ...(path && !archive ? [{ id: 'open-explorer', label: 'Open this folder in Windows Explorer', group: 'Files', icon: SquareArrowOutUpRight, run: () => window.facet.fs.open(path) }] : []),
+      ...places.map((p) => ({ id: `place-${p.id}`, label: `Go to ${p.name}`, group: 'Places', icon: PLACE_ICON[p.kind], run: () => navigate(p.path) }))
+    ])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [places, path, archive, settings.filesShowHidden, showPreview])
+
+  // ---------- render ----------
+
+  const drives = places.filter((p) => p.kind === 'drive')
+  const folders = places.filter((p) => p.kind !== 'drive')
+  const hiddenCount = entries.length - entries.filter((e) => !e.hidden).length
+
+  // Zyvera without an archive: open one, or make one.
+  if (zyvera && !zyveraRoot) {
+    const openArchive = (p: string): void => {
+      zyveraRootRef.current = p
+      setZyveraRoot(p)
+      navigate(p)
+    }
+    const pickItems = async (folders: boolean): Promise<void> => {
+      const picked = await window.facet.fs.pick({ folders, multi: true })
+      const stats = (await Promise.all(picked.map((p) => window.facet.fs.stat(p)))).filter((s): s is FileStat => !!s)
+      setCompressItems(
+        stats.map((s) => ({ name: s.name, path: s.path, isDir: s.isDir, size: s.isDir ? 0 : s.size, modified: s.modified, created: s.created, ext: s.isDir ? '' : (s.name.split('.').pop() ?? '').toLowerCase(), hidden: false, isLink: false }))
+      )
+    }
+    return (
+      <>
+        <TitleBar />
+        <main
+          className="content files zyvera-start"
+          onDragOver={(e) => e.preventDefault()}
+          onDrop={(e) => {
+            e.preventDefault()
+            const dropped = [...e.dataTransfer.files].map((f) => window.facet.fs.pathForFile(f)).filter(Boolean)
+            if (dropped.length === 1 && isArchiveName(dropped[0])) return openArchive(dropped[0])
+            void Promise.all(dropped.map((p) => window.facet.fs.stat(p))).then((stats) =>
+              setCompressItems(
+                stats
+                  .filter((s): s is FileStat => !!s)
+                  .map((s) => ({ name: s.name, path: s.path, isDir: s.isDir, size: s.isDir ? 0 : s.size, modified: s.modified, created: s.created, ext: '', hidden: false, isLink: false }))
+              )
+            )
+          }}
+        >
+          <div className="app-welcome">
+            <AppIcon app="archiver" size={72} tile />
+            <h1>{APPS.archiver.name}</h1>
+            <p className="setting-hint">{APPS.archiver.tagline}. Drop an archive here to open it, or files to pack them.</p>
+            <div className="app-welcome-actions">
+              <button
+                className="btn primary"
+                onClick={async () => {
+                  const [p] = await window.facet.fs.pick({ filters: [{ name: 'Archives', extensions: ARCHIVE_EXTS }] })
+                  if (p) openArchive(p)
+                }}
+              >
+                <PackageOpen size={15} /> Open archive
+              </button>
+              <button className="btn" onClick={() => pickItems(false)}>
+                <FilePlus size={15} /> Pack files…
+              </button>
+              <button className="btn" onClick={() => pickItems(true)}>
+                <FolderPlus size={15} /> Pack a folder…
+              </button>
+            </div>
+            {notice?.error && <p className="field-error">{notice.text}</p>}
+          </div>
+          <JobsPanel jobs={jobs} open={jobsOpen} onDismiss={(id) => setDismissed((s) => new Set(s).add(id))} />
+          {compressItems && compressItems.length > 0 && (
+            <CompressDialog
+              items={compressItems}
+              dir={parentOf(compressItems[0].path)}
+              onCancel={() => setCompressItems(null)}
+              onCreate={async (opts) => {
+                const list = compressItems
+                setCompressItems(null)
+                const made = await job('Compressing', () => window.facet.archive.create(list.map((e) => e.path), opts))
+                if (made?.[0]) openArchive(made[0])
+              }}
+            />
+          )}
+        </main>
+      </>
+    )
+  }
+
+  return (
+    <>
+      <TitleBar />
+      <main className="content files" onClick={() => menu && setMenu(null)}>
+        <aside className="files-sidebar" hidden={zyvera}>
+          {folders.map((p) => (
+            <PlaceButton key={p.id} place={p} active={path === p.path} onClick={() => navigate(p.path)} />
+          ))}
+          <div className="sidebar-divider" />
+          <button className={`place${path === THIS_PC ? ' active' : ''}`} onClick={() => navigate(THIS_PC)}>
+            <Monitor size={16} />
+            <span className="place-name">This PC</span>
+          </button>
+          {drives.map((p) => (
+            <PlaceButton key={p.id} place={p} active={path === p.path} onClick={() => navigate(p.path)} />
+          ))}
+          <button className={`place${path === NETWORK || (path && splitUnc(path)) ? ' active' : ''}`} onClick={() => navigate(NETWORK)}>
+            <Network size={16} />
+            <span className="place-name">Network</span>
+          </button>
+        </aside>
+
+        <section className="files-main">
+          <div className="files-toolbar">
+            <button className="icon-btn" onClick={() => go(-1)} disabled={history.i <= 0} aria-label="Back (Alt+Left)" title="Back (Alt+Left)">
+              <ArrowLeft size={16} />
+            </button>
+            <button className="icon-btn" onClick={() => go(1)} disabled={history.i >= history.stack.length - 1} aria-label="Forward (Alt+Right)" title="Forward (Alt+Right)">
+              <ArrowRight size={16} />
+            </button>
+            <button className="icon-btn" onClick={up} disabled={!path} aria-label="Up (Alt+Up)" title="Up (Alt+Up)">
+              <ArrowUp size={16} />
+            </button>
+            <button className="icon-btn" onClick={() => path !== null && load(path, true)} aria-label="Refresh (F5)" title="Refresh (F5)">
+              <RotateCw size={15} className={loading ? 'spin' : ''} />
+            </button>
+
+            <PathBar path={path ?? ''} editing={editingPath} setEditing={setEditingPath} onGo={navigate} onError={(m) => say(m, true)} />
+
+            <label className="files-search">
+              <Search size={14} />
+              <input
+                ref={filterRef}
+                value={filter}
+                onChange={(e) => setFilter(e.target.value)}
+                onFocus={() => deep && !archive && searchRoots.length && window.facet.search.warm(searchRoots)}
+                onKeyDown={(e) => {
+                  // Enter: to the results, first one selected.
+                  if (e.key === 'Enter' && shown.length) {
+                    e.preventDefault()
+                    setSelected(new Set([shown[0].path]))
+                    setAnchor(shown[0].path)
+                    setCursor(shown[0].path)
+                    scrollToIndex(0)
+                    listRef.current?.focus()
+                  }
+                }}
+                placeholder={archive || !deep || !searchRoots.length ? 'Filter' : path === THIS_PC ? 'Search This PC' : `Search ${path?.split(/[\\/]/).filter(Boolean).pop() ?? ''}`}
+                aria-label={archive || !deep ? 'Filter this folder (Ctrl+F)' : 'Search names in this folder and every folder in it (Ctrl+F)'}
+                spellCheck={false}
+              />
+              {filter && (
+                <button className="icon-btn" onClick={() => setFilter('')} aria-label="Clear search">
+                  <X size={12} />
+                </button>
+              )}
+              <button
+                className={`icon-btn search-scope${deep && !archive ? ' on' : ''}`}
+                disabled={!!archive}
+                aria-pressed={deep && !archive}
+                onClick={() => {
+                  localStorage.setItem('facet.vexa.searchDeep', deep ? '0' : '1')
+                  setDeep(!deep)
+                }}
+                aria-label="Search subfolders too"
+                title={archive ? 'Archives can only be filtered, folder by folder' : deep ? 'Searching every folder in here too. Click to filter this folder only.' : 'Filtering this folder only. Click to search every folder in it too.'}
+              >
+                <FolderTree size={13} />
+              </button>
+            </label>
+          </div>
+
+          <div className="files-actions">
+            {archive ? (
+              <>
+                <button className="tool-btn labeled" onClick={() => extractHere([])} disabled={!!progress} title={`Extract everything into a new folder next to ${archive.split(/[\\/]/).pop()}`}>
+                  <PackageOpen size={16} /> Extract all
+                </button>
+                <button className="tool-btn labeled" onClick={() => extractTo(selectedEntries)} disabled={!selectedEntries.length || !!progress}>
+                  <FolderOpen size={16} /> Extract to…
+                </button>
+                <span className="toolbar-sep" />
+                {editable && (
+                  <>
+                    <button
+                      className="tool-btn labeled"
+                      disabled={!!progress}
+                      onClick={async () => addToArchive(await window.facet.fs.pick({ multi: true }))}
+                      title="Add files from your PC to this folder of the archive (or paste, or drop files here)"
+                    >
+                      <FilePlus size={16} /> Add files…
+                    </button>
+                    <button className="tool-btn" onClick={newFolder} disabled={!!progress} aria-label="New folder (Ctrl+Shift+N)" title="New folder (Ctrl+Shift+N)">
+                      <FolderPlus size={16} />
+                    </button>
+                  </>
+                )}
+                <button className="tool-btn" onClick={() => copy(false)} disabled={!selectedEntries.length} aria-label="Copy (Ctrl+C), then paste in a folder to extract" title="Copy (Ctrl+C), then paste in a folder to extract">
+                  <Copy size={16} />
+                </button>
+                {editable && (
+                  <>
+                    <button className="tool-btn" onClick={paste} disabled={!clipboard || !!progress} aria-label="Paste into the archive (Ctrl+V)" title="Paste into the archive (Ctrl+V)">
+                      <ClipboardPaste size={16} />
+                    </button>
+                    <button className="tool-btn" onClick={() => startRename(focus)} disabled={!focus || !!progress} aria-label="Rename (F2)" title="Rename (F2)">
+                      <Pencil size={16} />
+                    </button>
+                    <button className="tool-btn" onClick={() => trash(selectedEntries.map((e) => e.path))} disabled={!selectedEntries.length || !!progress} aria-label="Delete from the archive (Delete)" title="Delete from the archive (Delete)">
+                      <Trash2 size={16} />
+                    </button>
+                  </>
+                )}
+                <button className="tool-btn" onClick={() => testArchive(archive)} disabled={!!progress} aria-label="Test the archive for damage" title="Test the archive for damage">
+                  <ShieldCheck size={16} />
+                </button>
+                {!zyvera && (
+                  <button className="tool-btn labeled" onClick={() => window.facet.openApp('archiver', [archive])} title={`Open ${archive.split(/[\\/]/).pop()} in ${APPS.archiver.name}`}>
+                    <AppIcon app="archiver" size={15} /> Open in {APPS.archiver.short}
+                  </button>
+                )}
+                {!editable && (
+                  <span className="archive-badge" title="Vexa can open, copy out and extract these files. It can change ZIP, 7z, TAR and WIM archives only.">
+                    <FileArchive size={13} /> Read-only archive
+                  </span>
+                )}
+              </>
+            ) : (
+              <>
+                <button className="tool-btn labeled" onClick={newFolder} disabled={!path}>
+                  <FolderPlus size={16} /> New folder
+                </button>
+                <button className="tool-btn labeled" onClick={newFile} disabled={!path}>
+                  <FilePlus size={16} /> New file
+                </button>
+                <span className="toolbar-sep" />
+                <button className="tool-btn" onClick={() => copy(true)} disabled={!selectedEntries.length} aria-label="Cut (Ctrl+X)" title="Cut (Ctrl+X)">
+                  <Scissors size={16} />
+                </button>
+                <button className="tool-btn" onClick={() => copy(false)} disabled={!selectedEntries.length} aria-label="Copy (Ctrl+C)" title="Copy (Ctrl+C)">
+                  <Copy size={16} />
+                </button>
+                <button className="tool-btn" onClick={paste} disabled={!clipboard || !path} aria-label="Paste (Ctrl+V)" title="Paste (Ctrl+V)">
+                  <ClipboardPaste size={16} />
+                </button>
+                <button className="tool-btn" onClick={() => startRename(focus)} disabled={!focus} aria-label="Rename (F2)" title="Rename (F2)">
+                  <Pencil size={16} />
+                </button>
+                <button className="tool-btn" onClick={() => trash(selectedEntries.map((e) => e.path))} disabled={!selectedEntries.length} aria-label="Move to Recycle Bin (Delete)" title="Move to Recycle Bin (Delete)">
+                  <Trash2 size={16} />
+                </button>
+                <button className="tool-btn" onClick={() => setCompressItems(selectedEntries)} disabled={!selectedEntries.length || !!progress} aria-label="Add to archive (ZIP, 7z, TAR…)" title="Add to archive (ZIP, 7z, TAR…)">
+                  <FileArchive size={16} />
+                </button>
+              </>
+            )}
+            <span className="spacer" />
+            <button className={`tool-btn${settings.filesShowHidden ? ' pressed' : ''}`} onClick={() => update({ filesShowHidden: !settings.filesShowHidden })} aria-label="Show hidden files" title="Show hidden files" aria-pressed={settings.filesShowHidden}>
+              {settings.filesShowHidden ? <Eye size={16} /> : <EyeOff size={16} />}
+            </button>
+            <div className="segmented small" role="radiogroup" aria-label="View">
+              <button role="radio" aria-checked={listView} className={listView ? 'on' : ''} onClick={() => update({ filesView: 'list' })} aria-label="Details" title="Details">
+                <List size={15} />
+              </button>
+              <button role="radio" aria-checked={!listView} className={!listView ? 'on' : ''} onClick={() => update({ filesView: 'grid' })} aria-label="Icons" title="Icons">
+                <LayoutGrid size={15} />
+              </button>
+            </div>
+            <button className={`tool-btn${showPreview ? ' pressed' : ''}`} onClick={() => setShowPreview((x) => !x)} aria-label="Preview pane" title="Preview pane" aria-pressed={showPreview}>
+              <PanelRight size={16} />
+            </button>
+          </div>
+
+          <div className="files-body">
+            <div
+              ref={listRef}
+              className={`files-list ${listView ? 'list' : 'grid'}${search ? ' searching' : ''}`}
+              tabIndex={0}
+              onContextMenu={(e) => e.target === e.currentTarget && path && onContext(e, null)}
+              onMouseDown={(e) => e.target === e.currentTarget && setSelected(new Set())}
+              onDragOver={(e) => {
+                if (path && (!archive || editable) && e.dataTransfer.types.includes('Files')) e.preventDefault()
+              }}
+              onDrop={async (e) => {
+                e.preventDefault()
+                if (!path) return
+                const dropped = [...e.dataTransfer.files].map((f) => window.facet.fs.pathForFile(f)).filter(Boolean)
+                if (archive) return addToArchive(dropped)
+                const paths = dropped.filter((p) => parentOf(p) !== path)
+                if (paths.length) await run(e.ctrlKey ? window.facet.fs.copy(paths, path) : window.facet.fs.move(paths, path), `${e.ctrlKey ? 'Copied' : 'Moved'} ${paths.length} item${paths.length > 1 ? 's' : ''} here`)
+              }}
+            >
+              {path === NETWORK && !search ? (
+                <NetworkPage onOpen={(p) => navigate(p)} say={say} onDrivesChanged={() => void refreshPlaces()} />
+              ) : path === THIS_PC && !search ? (
+                <div className="drives">
+                  {drives.map((d) => (
+                    <button key={d.id} className="drive-card" onDoubleClick={() => navigate(d.path)} onKeyDown={(e) => e.key === 'Enter' && navigate(d.path)}>
+                      <HardDrive size={30} />
+                      <span className="drive-text">
+                        <span className="setting-label">{d.name}</span>
+                        {d.total ? (
+                          <>
+                            <span className="meter">
+                              <span style={{ width: `${((d.total - (d.free ?? 0)) / d.total) * 100}%` }} className={(d.free ?? 0) / d.total < 0.1 ? 'low' : ''} />
+                            </span>
+                            <span className="setting-hint">
+                              {formatSize(d.free ?? 0)} free of {formatSize(d.total)}
+                            </span>
+                          </>
+                        ) : null}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              ) : (
+                <>
+                  {listView && (
+                    <div className="list-head" role="row" ref={headRef}>
+                      {(
+                        (search
+                          ? [
+                              ['name', 'Name'],
+                              ['folder', 'Folder'],
+                              ['modified', 'Date modified'],
+                              ['size', 'Size']
+                            ]
+                          : [
+                              ['name', 'Name'],
+                              ['modified', 'Date modified'],
+                              ['type', 'Type'],
+                              ['size', 'Size']
+                            ]) as [SortKey, string][]
+                      ).map(([key, label]) => (
+                        <button key={key} className={`col col-${key}${sorted && sort.key === key ? ' sorted' : ''}`} onClick={() => setSortKey(key)} title={sorted ? undefined : 'Best matches first. Click to sort by this column.'}>
+                          {label}
+                          {sorted && sort.key === key && (sort.asc ? <ArrowUp size={12} /> : <ArrowDown size={12} />)}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  {firstRow > 0 && <div className="virtual-pad" style={{ height: firstRow * rowH - (listView ? 0 : GRID_GAP) }} aria-hidden />}
+                  {visible.map((e) => (
+                    <Item
+                      key={e.path}
+                      entry={e}
+                      list={listView}
+                      selected={selected.has(e.path)}
+                      cut={cutPaths.has(e.path)}
+                      location={search ? locationOf(e.path, search.roots) : undefined}
+                      renaming={renaming === e.path}
+                      onMouseDown={(ev) => {
+                        if (ev.button === 0) select(e, ev)
+                      }}
+                      onOpen={() => open(e)}
+                      onContext={(ev) => onContext(ev, e)}
+                      onRename={(name) => rename(e, name)}
+                      onDragStart={(ev) => {
+                        ev.preventDefault()
+                        // Windows needs real files at the moment a drag starts; archive items aren't extracted yet.
+                        if (archive) return say('To take files out of an archive, use Copy and Paste or Extract.')
+                        const paths = selected.has(e.path) ? selectedEntries.map((x) => x.path) : [e.path]
+                        window.facet.fs.startDrag(paths)
+                      }}
+                    />
+                  ))}
+                  {lastRow < totalRows && <div className="virtual-pad" style={{ height: (totalRows - lastRow) * rowH - (listView ? 0 : GRID_GAP) }} aria-hidden />}
+                  {search
+                    ? shown.length === 0 && (
+                        <div className="files-empty">
+                          {search.error ? search.error : !search.done ? 'Searching…' : `Nothing in here is called “${search.query}”.${settings.filesShowHidden ? '' : ' Hidden items are left out.'}`}
+                        </div>
+                      )
+                    : !loading &&
+                      !error &&
+                      shown.length === 0 && (
+                        <div className="files-empty">{filter ? `Nothing here matches “${filter}”.` : hiddenCount && !settings.filesShowHidden ? `This folder only has hidden items (${hiddenCount}).` : 'This folder is empty.'}</div>
+                      )}
+                  {error && !search && <div className="files-empty error">{error}</div>}
+                </>
+              )}
+            </div>
+
+            {showPreview && ((path !== THIS_PC && path !== NETWORK) || search) && (
+              <Preview
+                entry={focus}
+                inArchive={!!archive}
+                count={selectedEntries.length}
+                total={selectedEntries.reduce((n, e) => n + (e.isDir ? 0 : e.size), 0)}
+                onOpen={open}
+                onExtract={focus && !focus.isDir && isArchiveName(focus.name) && !archive ? () => extractHere([focus]) : undefined}
+              />
+            )}
+          </div>
+
+          <JobsPanel jobs={jobs} open={jobsOpen} onDismiss={(id) => setDismissed((s) => new Set(s).add(id))} />
+
+          <footer className="files-status">
+            <span>
+              {search ? searchStatus(search) : path === THIS_PC ? `${drives.length} drives` : path === NETWORK ? 'Network' : `${shown.length} item${shown.length === 1 ? '' : 's'}`}
+              {selectedEntries.length > 0 && ` · ${selectedEntries.length} selected`}
+              {selectedEntries.some((e) => !e.isDir) && ` · ${formatSize(selectedEntries.reduce((n, e) => n + (e.isDir ? 0 : e.size), 0))}`}
+            </span>
+            {notice && <span className={`files-notice${notice.error ? ' error' : ''}`}>{notice.text}</span>}
+            {/* Archive work that isn't in the panel (listing a big archive): a small meter here. */}
+            {progress && !jobs.some((j) => j.kind === 'archive' && (j.state === 'running' || j.state === 'paused')) && (
+              <span className="files-progress" role="status">
+                {progress.label}…{progress.percent >= 0 && ` ${progress.percent}%`}
+                <span className={`meter${progress.percent < 0 ? ' busy' : ''}`}>
+                  <span style={{ width: progress.percent < 0 ? undefined : `${progress.percent}%` }} />
+                </span>
+                <button className="link-btn" onClick={() => window.facet.archive.cancel()}>
+                  Cancel
+                </button>
+              </span>
+            )}
+            <JobsSummary jobs={jobs} open={jobsOpen} onToggle={() => setJobsOpen((o) => !o)} />
+          </footer>
+
+          {images && (
+            <ImageViewer
+              images={images.list}
+              index={images.index}
+              inArchive={!!archive}
+              resolve={realPath}
+              onIndex={(i) => {
+                setImages((v) => v && { ...v, index: i })
+                const p = images.list[i]?.path
+                if (p) {
+                  setSelected(new Set([p]))
+                  setAnchor(p)
+                }
+              }}
+              onClose={() => {
+                setImages(null)
+                const p = images.list[images.index]?.path
+                listRef.current?.focus()
+                if (p) scrollToPath(p)
+              }}
+              onOpenDefault={(e) => openDefault([e])}
+              onPopOut={async (e) => {
+                const p = await realPath(e)
+                if (p) window.facet.openApp('images', [p])
+              }}
+              onShowInExplorer={archive ? undefined : (e) => window.facet.fs.showInFolder(e.path)}
+              onDelete={
+                archive
+                  ? undefined
+                  : async (e) => {
+                      const r = await window.facet.fs.trash([e.path])
+                      if (!r.ok) return say(r.error, true)
+                      say(`Moved ${e.name} to the Recycle Bin`)
+                      refreshSearch()
+                      setImages((v) => {
+                        if (!v) return v
+                        const list = v.list.filter((x) => x.path !== e.path)
+                        return list.length ? { list, index: Math.min(v.index, list.length - 1) } : null
+                      })
+                    }
+              }
+            />
+          )}
+
+          {viewer && (
+            <PdfViewer
+              name={viewer.entry.name}
+              path={viewer.path}
+              onClose={() => {
+                setViewer(null)
+                listRef.current?.focus()
+              }}
+              onAuralis={() => window.facet.openApp('browser', [viewer.path])}
+              onDocura={() => window.facet.openApp('pdf', [viewer.path])}
+              onDefault={async () => {
+                const err = await window.facet.fs.open(viewer.path)
+                if (err) say(err, true)
+              }}
+            />
+          )}
+        </section>
+
+        {menu && (
+          <ContextMenu
+            menu={menu}
+            count={selectedEntries.length}
+            canPaste={!!clipboard}
+            archive={archive}
+            editable={editable}
+            hasArchives={selectedEntries.some((e) => !e.isDir && isArchiveName(e.name))}
+            searching={!!search}
+            onClose={() => setMenu(null)}
+            actions={{
+              open: () => selectedEntries.slice(0, 10).forEach(open),
+              openPlayer: () => window.facet.openApp('player', selectedEntries.filter((e) => isMedia(e.path, e.size)).map((e) => e.path)),
+              openNewWindow: () => menu.target && window.facet.openApp('files', [menu.target.path]),
+              openEditor: () => menu.target && window.facet.openApp('editor', menu.target.isDir ? [menu.target.path] : selectedEntries.filter((e) => !e.isDir).map((e) => e.path)),
+              openDefault: () => openDefault(selectedEntries),
+              openWith: () => menu.target && window.facet.fs.openWith(menu.target.path),
+              openLumora: async () => {
+                const real: string[] = []
+                for (const e of selectedEntries.filter((x) => kindOf(x) === 'image').slice(0, 1)) {
+                  const p = await realPath(e)
+                  if (p) real.push(p)
+                }
+                if (real.length) window.facet.openApp('images', real)
+              },
+              openDocura: async () => {
+                for (const e of selectedEntries.filter((x) => kindOf(x) === 'pdf').slice(0, 10)) {
+                  const p = await realPath(e)
+                  if (p) window.facet.openApp('pdf', [p])
+                }
+              },
+              openZyvera: () => selectedEntries.filter((x) => !x.isDir && isArchiveName(x.name)).slice(0, 10).forEach((x) => window.facet.openApp('archiver', [x.path])),
+              // Inside an archive, show the archive file itself.
+              showInExplorer: () => menu.target && window.facet.fs.showInFolder(archive ?? menu.target.path),
+              openLocation: () => menu.target && openLocation(menu.target.path),
+              cut: () => copy(true),
+              copy: () => copy(false),
+              paste,
+              copyPath: () => window.facet.fs.copyPath(menu.target ? selectedEntries.map((e) => e.path) : [path ?? '']),
+              rename: () => startRename(focus),
+              trash: () => trash(selectedEntries.map((e) => e.path)),
+              newFolder,
+              newFile,
+              refresh: () => path !== null && load(path, true),
+              extractHere: () => extractHere(selectedEntries),
+              extractTo: () => extractTo(selectedEntries),
+              compress: () => compress(selectedEntries),
+              addToArchive: () => setCompressItems(selectedEntries),
+              test: () => testArchive(archive ?? menu.target?.path ?? ''),
+              addFiles: async () => addToArchive(await window.facet.fs.pick({ multi: true })),
+              openAuralis: async () => {
+                const pdfs = selectedEntries.filter((e) => kindOf(e) === 'pdf').slice(0, 10)
+                const real: string[] = []
+                for (const e of pdfs) {
+                  const p = await realPath(e)
+                  if (p) real.push(p)
+                }
+                if (real.length) window.facet.openApp('browser', real)
+              }
+            }}
+          />
+        )}
+
+        {compressItems && path && (
+          <CompressDialog items={compressItems} dir={path} onCancel={() => setCompressItems(null)} onCreate={(opts) => compress(compressItems, opts)} />
+        )}
+
+        {pwAsk && (
+          <PasswordDialog
+            name={pwAsk.archive.split(/[\\/]/).pop() ?? pwAsk.archive}
+            error={pwAsk.error}
+            busy={pwAsk.busy}
+            onCancel={() => pwAsk.answer(false)}
+            onSubmit={async (pw) => {
+              setPwAsk({ ...pwAsk, busy: true, error: undefined })
+              const r = await window.facet.archive.unlock(pwAsk.archive, pw)
+              if (r.ok) pwAsk.answer(true)
+              else setPwAsk({ ...pwAsk, busy: false, error: r.error })
+            }}
+          />
+        )}
+
+        {confirmRemove && (
+          <div className="modal-backdrop" onClick={() => setConfirmRemove(null)}>
+            <div className="modal" role="alertdialog" aria-label="Delete from the archive" onClick={(e) => e.stopPropagation()}>
+              <h3>Delete {confirmRemove.length === 1 ? `“${confirmRemove[0].split(/[\\/]/).pop()}”` : `${confirmRemove.length} items`} from the archive?</h3>
+              <p className="setting-hint">Archives have no Recycle Bin: this can't be undone.</p>
+              <div className="modal-actions">
+                <button className="btn" onClick={() => setConfirmRemove(null)}>
+                  Cancel
+                </button>
+                <button className="btn danger" autoFocus onClick={() => removeFromArchive(confirmRemove)}>
+                  Delete
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {confirmDelete && (
+          <div className="modal-backdrop" onClick={() => setConfirmDelete(null)}>
+            <div className="modal" role="alertdialog" aria-label="Move to Recycle Bin" onClick={(e) => e.stopPropagation()}>
+              <h3>Move {confirmDelete.length === 1 ? 'this item' : `${confirmDelete.length} items`} to the Recycle Bin?</h3>
+              <p className="setting-hint">You can restore them from the Recycle Bin. Facet never deletes files permanently.</p>
+              <div className="modal-actions">
+                <button className="btn" onClick={() => setConfirmDelete(null)}>
+                  Cancel
+                </button>
+                <button className="btn danger" autoFocus onClick={() => trash(confirmDelete)}>
+                  Move to Recycle Bin
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+      </main>
+    </>
+  )
+}
+
+function PlaceButton({ place, active, onClick }: { place: Place; active: boolean; onClick(): void }) {
+  const Icon = PLACE_ICON[place.kind]
+  const used = place.total ? (place.total - (place.free ?? 0)) / place.total : 0
+  return (
+    <button className={`place${active ? ' active' : ''}`} onClick={onClick} title={place.total ? `${place.path}\n${formatSize(place.free ?? 0)} free of ${formatSize(place.total)}` : place.path}>
+      <Icon size={16} />
+      <span className="place-name">{place.name}</span>
+      {place.total ? (
+        <span className="meter tiny">
+          <span style={{ width: `${used * 100}%` }} className={1 - used < 0.1 ? 'low' : ''} />
+        </span>
+      ) : null}
+    </button>
+  )
+}
+
+function PathBar(props: { path: string; editing: boolean; setEditing(v: boolean): void; onGo(p: string): void; onError(m: string): void }) {
+  const [text, setText] = useState(props.path)
+  useEffect(() => setText(props.path), [props.path, props.editing])
+
+  if (props.editing) {
+    return (
+      <form
+        className="pathbar editing"
+        onSubmit={async (e) => {
+          e.preventDefault()
+          let p = text.trim().replace(/^"|"$/g, '')
+          if (/^[a-z]:$/i.test(p)) p += '\\'
+          if (!p) return props.onGo(THIS_PC)
+          if (/^network$/i.test(p)) return props.onGo(NETWORK)
+          p = p.replace(/^\/\/(?=[^/])/, '\\\\')
+          // \\server alone: its shared folders (checked when listed).
+          const unc = splitUnc(p)
+          if (unc && !unc.share) return props.onGo(`\\\\${unc.server}`)
+          if (await window.facet.fs.exists(p)) props.onGo(p)
+          else props.onError(`Can't find “${p}”.`)
+        }}
+      >
+        <input autoFocus value={text} onChange={(e) => setText(e.target.value)} onBlur={() => props.setEditing(false)} onKeyDown={(e) => e.key === 'Escape' && props.setEditing(false)} spellCheck={false} aria-label="Folder path" onFocus={(e) => e.target.select()} />
+      </form>
+    )
+  }
+  const all = crumbs(props.path)
+  // Deep paths: keep the drive and the last three folders; "…" opens the full path for editing.
+  const parts = all.length > 5 ? [all[0], null, ...all.slice(-3)] : all
+  return (
+    <div className="pathbar" onClick={(e) => e.target === e.currentTarget && props.setEditing(true)} title="Click to type a path (Ctrl+L)">
+      {props.path === NETWORK || splitUnc(props.path) ? (
+        <button className="crumb" onClick={() => props.onGo(NETWORK)} aria-label="Network">
+          <Network size={14} />
+        </button>
+      ) : (
+        <button className="crumb" onClick={() => props.onGo(THIS_PC)} aria-label="This PC">
+          <Monitor size={14} />
+        </button>
+      )}
+      {parts.map((c) => (
+        <span key={c?.path ?? 'more'} className="crumb-wrap">
+          <ChevronRight size={13} className="crumb-sep" />
+          {c ? (
+            <button className="crumb" onClick={() => props.onGo(c.path)}>
+              {c.name}
+            </button>
+          ) : (
+            <button className="crumb" onClick={() => props.setEditing(true)} title={props.path} aria-label="Show full path">
+              …
+            </button>
+          )}
+        </span>
+      ))}
+      <span className="pathbar-fill" onClick={() => props.setEditing(true)} />
+    </div>
+  )
+}
+
+interface ItemProps {
+  entry: FileEntry
+  list: boolean
+  selected: boolean
+  cut: boolean
+  /** Search results: the folder the item is in, relative to the one searched. */
+  location?: string
+  renaming: boolean
+  onMouseDown(e: React.MouseEvent): void
+  onOpen(): void
+  onContext(e: React.MouseEvent): void
+  onRename(name: string): void
+  onDragStart(e: React.DragEvent): void
+}
+
+function Item({ entry: e, list, selected, cut, location, renaming, onMouseDown, onOpen, onContext, onRename, onDragStart }: ItemProps) {
+  const kind = kindOf(e)
+  const Icon = KIND_ICON[kind]
+  const thumb = !list && (kind === 'image' || kind === 'video' || kind === 'pdf')
+  const cls = `${list ? 'list-row' : 'grid-item'}${selected ? ' selected' : ''}${cut ? ' cut' : ''}${e.hidden ? ' hidden-file' : ''}`
+
+  const name = renaming ? <RenameBox name={e.name} isDir={e.isDir} onDone={onRename} /> : <span className="item-name">{e.name}</span>
+
+  return (
+    <div
+      className={cls}
+      data-path={e.path}
+      role="row"
+      aria-selected={selected}
+      draggable={!renaming}
+      title={location !== undefined ? e.path : undefined}
+      onMouseDown={onMouseDown}
+      onDoubleClick={onOpen}
+      onContextMenu={onContext}
+      onDragStart={onDragStart}
+    >
+      {list ? (
+        <>
+          <span className="col col-name">
+            <Icon size={16} color={KIND_COLOR[kind]} className="item-icon" />
+            {name}
+          </span>
+          {location !== undefined ? (
+            <span className="col col-folder">
+              <bdi>{location || '.'}</bdi>
+            </span>
+          ) : null}
+          <span className="col col-modified">{e.modified ? dateFmt.format(e.modified) : ''}</span>
+          {location === undefined && <span className="col col-type">{typeLabel(e)}</span>}
+          {/* No date yet = a quick listing or a search result whose details haven't come: no size either. */}
+          <span className="col col-size">{e.isDir || !e.modified ? '' : formatSize(e.size)}</span>
+        </>
+      ) : (
+        <>
+          <span className="grid-thumb">{thumb ? <Thumb path={e.path} fallback={<Icon size={44} color={KIND_COLOR[kind]} strokeWidth={1.4} />} /> : <Icon size={44} color={KIND_COLOR[kind]} strokeWidth={1.4} />}</span>
+          {name}
+        </>
+      )}
+    </div>
+  )
+}
+
+/**
+ * A PDF over the file list, in Chromium's own PDF viewer (pages, zoom, find, rotate, print).
+ * Links in the PDF open in Auralis (see will-frame-navigate in the main process).
+ */
+function PdfViewer({ name, path, onClose, onAuralis, onDocura, onDefault }: { name: string; path: string; onClose(): void; onAuralis(): void; onDocura(): void; onDefault(): void }) {
+  return (
+    <div className="pdf-viewer" role="dialog" aria-label={name}>
+      <div className="pdf-bar">
+        <button className="icon-btn" onClick={onClose} aria-label="Back to the folder (Esc)" title="Back to the folder (Esc)">
+          <ArrowLeft size={16} />
+        </button>
+        <FileText size={15} color={KIND_COLOR.pdf} />
+        <span className="pdf-name" title={path}>
+          {name}
+        </span>
+        <span className="spacer" />
+        <button className="tool-btn labeled" onClick={onDocura} title={`Open in ${APPS.pdf.name}`}>
+          <AppIcon app="pdf" size={15} /> Open in {APPS.pdf.short}
+        </button>
+        <button className="tool-btn labeled" onClick={onAuralis} title={`Open in ${APPS.browser.name}`}>
+          <Globe size={15} /> Open in {APPS.browser.short}
+        </button>
+        <button className="tool-btn labeled" onClick={onDefault}>
+          <SquareArrowOutUpRight size={15} /> Default app
+        </button>
+        <button className="icon-btn" onClick={onClose} aria-label="Close (Esc)" title="Close (Esc)">
+          <X size={16} />
+        </button>
+      </div>
+      <iframe className="pdf-frame" src={mediaUrl('file', path)} title={name} />
+    </div>
+  )
+}
+
+/** Shell thumbnails load lazily as items scroll into view. */
+function Thumb({ path, fallback }: { path: string; fallback: React.ReactNode }) {
+  const [failed, setFailed] = useState(false)
+  if (failed) return <>{fallback}</>
+  return <img src={mediaUrl('thumb', path, { s: 192 })} alt="" loading="lazy" decoding="async" draggable={false} onError={() => setFailed(true)} />
+}
+
+function RenameBox({ name, isDir, onDone }: { name: string; isDir: boolean; onDone(name: string): void }) {
+  const ref = useRef<HTMLInputElement>(null)
+  const done = useRef(false)
+  useEffect(() => {
+    const el = ref.current!
+    el.focus()
+    // Select the name without the extension, like Explorer.
+    const dot = isDir ? -1 : name.lastIndexOf('.')
+    el.setSelectionRange(0, dot > 0 ? dot : name.length)
+  }, [name, isDir])
+  const finish = (v: string): void => {
+    if (done.current) return
+    done.current = true
+    onDone(v)
+  }
+  return (
+    <input
+      ref={ref}
+      className="rename-box"
+      defaultValue={name}
+      spellCheck={false}
+      aria-label="New name"
+      onMouseDown={(e) => e.stopPropagation()}
+      onDoubleClick={(e) => e.stopPropagation()}
+      onKeyDown={(e) => {
+        e.stopPropagation()
+        if (e.key === 'Enter') finish(e.currentTarget.value)
+        if (e.key === 'Escape') finish(name)
+      }}
+      onBlur={(e) => finish(e.currentTarget.value)}
+    />
+  )
+}
+
+interface PreviewProps {
+  entry: FileEntry | null
+  /** The entry is inside an archive: previews come from an extracted copy. */
+  inArchive: boolean
+  count: number
+  total: number
+  onOpen(e: FileEntry): void
+  /** Set when the entry is an archive that can be extracted. */
+  onExtract?: () => void
+}
+
+function Preview({ entry, inArchive, count, total, onOpen, onExtract }: PreviewProps) {
+  const [text, setText] = useState<{ text: string; truncated: boolean } | null>(null)
+  const [stat, setStat] = useState<FileStat | null>(null)
+  const [folder, setFolder] = useState<{ size: number; items: number } | null>(null)
+  /** The file shown: the entry itself, or (inside an archive) its extracted temporary copy once ready. */
+  const [real, setReal] = useState<string | null>(null)
+  const kind = entry ? kindOf(entry) : 'other'
+
+  useEffect(() => {
+    setText(null)
+    setStat(null)
+    setFolder(null)
+    setReal(null)
+    if (!entry) return
+    let cancelled = false
+    const textLike = kind === 'code' || kind === 'text' || kind === 'sheet' || (kind === 'other' && entry.size < 512 * 1024)
+    const show = (p: string): void => {
+      setReal(p)
+      if (textLike) window.facet.fs.readText(p, 64 * 1024).then((t) => !cancelled && setText(t))
+    }
+    if (!inArchive) {
+      window.facet.fs.stat(entry.path).then((s) => !cancelled && setStat(s))
+      show(entry.path)
+      return () => {
+        cancelled = true
+      }
+    }
+    // Inside an archive: extract small previewable files, after a pause so arrowing through a list stays fast.
+    const previewable = textLike || kind === 'image' || kind === 'video' || kind === 'audio' || kind === 'pdf'
+    if (entry.isDir || !previewable || entry.size > 64 * 1024 * 1024) return
+    const t = setTimeout(async () => {
+      const r = await window.facet.archive.open(entry.path)
+      if (!cancelled && r.ok && r.paths?.[0]) show(r.paths[0])
+    }, 250)
+    return () => {
+      cancelled = true
+      clearTimeout(t)
+    }
+  }, [entry, kind, inArchive])
+
+  if (!entry) {
+    return (
+      <aside className="files-preview empty">
+        <Eye size={28} />
+        <p className="setting-hint">{count > 1 ? `${count} items selected${total ? ` · ${formatSize(total)}` : ''}` : 'Select a file to preview it.'}</p>
+      </aside>
+    )
+  }
+
+  const Icon = KIND_ICON[kind]
+  let body: React.ReactNode
+  if (kind === 'image' && real) body = <img className="preview-image" src={mediaUrl('file', real)} alt={entry.name} />
+  else if (kind === 'video' && real) body = <video className="preview-video" src={mediaUrl('file', real)} controls preload="metadata" />
+  else if (kind === 'audio' && real) body = <audio className="preview-audio" src={mediaUrl('file', real)} controls preload="metadata" />
+  // Chromium's viewer without its toolbar and page list: just the pages, scrollable.
+  else if (kind === 'pdf' && real) body = <iframe className="preview-pdf" src={`${mediaUrl('file', real)}#toolbar=0&navpanes=0`} title={entry.name} />
+
+  else if (text) body = <pre className="preview-text">{text.text}{text.truncated ? '\n…' : ''}</pre>
+  else body = <Icon size={72} color={KIND_COLOR[kind]} strokeWidth={1.2} className="preview-icon" />
+
+  const rows: [string, string][] = [
+    ['Type', typeLabel(entry)],
+    ...(entry.isDir ? [] : ([['Size', formatSize(entry.size)]] as [string, string][])),
+    ...(entry.isDir && folder ? ([['Contents', `${folder.items.toLocaleString()} items · ${formatSize(folder.size)}`]] as [string, string][]) : []),
+    ['Modified', entry.modified ? dateFmt.format(entry.modified) : '—'],
+    ['Created', entry.created ? dateFmt.format(entry.created) : '—'],
+    ...(stat?.accessed ? ([['Opened', dateFmt.format(stat.accessed)]] as [string, string][]) : [])
+  ]
+
+  return (
+    <aside className="files-preview">
+      <div className="preview-body">{body}</div>
+      <div className="preview-name" title={entry.path}>
+        {entry.name}
+        {entry.isLink && <Link size={12} className="dim" />}
+      </div>
+      <dl className="preview-meta">
+        {rows.map(([k, v]) => (
+          <div key={k}>
+            <dt>{k}</dt>
+            <dd>{v}</dd>
+          </div>
+        ))}
+      </dl>
+      <div className="preview-actions">
+        <button className="btn primary" onClick={() => onOpen(entry)}>
+          {entry.isDir ? <FolderOpen size={14} /> : isMedia(entry.path, entry.size) ? <Play size={14} /> : <SquareArrowOutUpRight size={14} />}
+          {entry.isDir ? 'Open' : isMedia(entry.path, entry.size) ? `Play in ${APPS.player.short}` : 'Open'}
+        </button>
+        {onExtract && (
+          <button className="btn" onClick={onExtract}>
+            <PackageOpen size={14} /> Extract
+          </button>
+        )}
+        {entry.isDir && !folder && !inArchive && (
+          <button className="btn" onClick={() => window.facet.fs.folderSize(entry.path).then(setFolder)}>
+            Calculate size
+          </button>
+        )}
+      </div>
+    </aside>
+  )
+}
+
+type MenuActions = Record<
+  | 'open'
+  | 'openPlayer'
+  | 'openNewWindow'
+  | 'openEditor'
+  | 'openDefault'
+  | 'showInExplorer'
+  | 'cut'
+  | 'copy'
+  | 'paste'
+  | 'copyPath'
+  | 'rename'
+  | 'trash'
+  | 'newFolder'
+  | 'newFile'
+  | 'refresh'
+  | 'extractHere'
+  | 'extractTo'
+  | 'compress'
+  | 'addToArchive'
+  | 'test'
+  | 'addFiles'
+  | 'openAuralis'
+  | 'openLocation'
+  | 'openWith'
+  | 'openLumora'
+  | 'openDocura'
+  | 'openZyvera',
+  () => void
+>
+
+interface ContextMenuProps {
+  menu: Menu
+  count: number
+  canPaste: boolean
+  /** The archive the folder is in, if any. */
+  archive: string | null
+  /** The archive can be changed (add, rename, delete). */
+  editable: boolean
+  /** The selection has archive files that can be extracted. */
+  hasArchives: boolean
+  /** The list shows search results (offer to open the item's folder). */
+  searching: boolean
+  onClose(): void
+  actions: MenuActions
+}
+
+function ContextMenu({ menu, count, canPaste, archive, editable, hasArchives, searching, onClose, actions }: ContextMenuProps) {
+  const t = menu.target
+  const archiveName = archive?.split(/[\\/]/).pop() ?? ''
+  const stem = (name: string): string => name.replace(/\.(tar\.\w+|[^.]+)$/i, '')
+  const media = !!t && !t.isDir && isMedia(t.path, t.size)
+  const pdf = !!t && kindOf(t) === 'pdf'
+  const image = !!t && kindOf(t) === 'image'
+  const archiveFile = !!t && !t.isDir && isArchiveName(t.name)
+
+  let entries: MenuEntry[]
+  if (archive && t) {
+    // An item inside an archive: open, copy out and extract; ZIP, 7z, TAR and WIM can be changed too.
+    entries = [
+      { label: 'Open', icon: t.isDir ? FolderOpen : SquareArrowOutUpRight, run: actions.open, keys: 'Enter' },
+      {
+        label: 'Open with',
+        icon: AppWindow,
+        sub: [
+          ...(image ? [{ label: APPS.images.short, icon: ImageIcon, run: actions.openLumora }] : []),
+          ...(pdf ? [{ label: APPS.pdf.short, icon: FileText, run: actions.openDocura }, { label: APPS.browser.short, icon: Globe, run: actions.openAuralis }] : []),
+          ...(t.isDir ? [] : [{ label: 'Default app', icon: SquareArrowOutUpRight, run: actions.openDefault }])
+        ]
+      },
+      null,
+      { label: 'Extract to…', icon: FolderOpen, run: actions.extractTo },
+      null,
+      {
+        tools: [
+          { label: 'Copy', icon: Copy, run: actions.copy, keys: 'Ctrl C' },
+          ...(editable && count === 1 ? [{ label: 'Rename', icon: Pencil, run: actions.rename, keys: 'F2' }] : []),
+          ...(editable ? [{ label: 'Delete from archive', icon: Trash2, run: actions.trash, keys: 'Del', danger: true }] : [])
+        ]
+      },
+      null,
+      { label: `Show ${archiveName} in Windows Explorer`, icon: FolderOpen, run: actions.showInExplorer }
+    ]
+  } else if (archive) {
+    // The empty space inside an archive.
+    entries = [
+      ...(editable
+        ? [
+            { label: 'Add files…', icon: FilePlus, run: actions.addFiles },
+            { label: 'New folder', icon: FolderPlus, run: actions.newFolder, keys: 'Ctrl Shift N' },
+            canPaste ? { label: 'Paste into archive', icon: ClipboardPaste, run: actions.paste, keys: 'Ctrl V' } : null,
+            null
+          ]
+        : []),
+      { label: `Extract all to “${stem(archiveName)}”`, icon: PackageOpen, run: actions.extractHere },
+      { label: 'Test archive', icon: ShieldCheck, run: actions.test },
+      null,
+      { label: 'Refresh', icon: RotateCw, run: actions.refresh, keys: 'F5' }
+    ]
+  } else if (t) {
+    const oneArchive = count === 1 && !t.isDir && isArchiveName(t.name)
+    entries = [
+      { label: 'Open', icon: t.isDir ? FolderOpen : SquareArrowOutUpRight, run: actions.open, keys: 'Enter' },
+      searching ? { label: 'Open file location', icon: FolderSearch, run: actions.openLocation, keys: 'Ctrl Enter' } : null,
+      {
+        label: 'Open with',
+        icon: AppWindow,
+        sub: [
+          media ? { label: APPS.player.short, icon: Play, run: actions.openPlayer } : null,
+          image ? { label: APPS.images.short, icon: ImageIcon, run: actions.openLumora } : null,
+          pdf ? { label: APPS.pdf.short, icon: FileText, run: actions.openDocura } : null,
+          pdf ? { label: APPS.browser.short, icon: Globe, run: actions.openAuralis } : null,
+          archiveFile ? { label: APPS.archiver.short, icon: FileArchive, run: actions.openZyvera } : null,
+          !media && !pdf && !image && !archiveFile ? { label: t.isDir ? `${APPS.editor.short} (open folder)` : APPS.editor.short, icon: Code, run: actions.openEditor } : null,
+          t.isDir ? { label: `${APPS.files.short} (new window)`, icon: SquareArrowOutUpRight, run: actions.openNewWindow } : null,
+          null,
+          t.isDir ? null : { label: 'Default app', icon: SquareArrowOutUpRight, run: actions.openDefault },
+          !t.isDir && count === 1 ? { label: 'Choose another app…', icon: AppWindow, run: actions.openWith } : null
+        ]
+      },
+      null,
+      {
+        label: 'Zyvera',
+        icon: FileArchive,
+        sub: [
+          ...(hasArchives
+            ? [
+                { label: oneArchive ? `Extract to “${stem(t.name)}”` : 'Extract each to its own folder', icon: PackageOpen, run: actions.extractHere },
+                { label: 'Extract to…', icon: FolderOpen, run: actions.extractTo },
+                count === 1 ? { label: 'Test archive', icon: ShieldCheck, run: actions.test } : null,
+                null
+              ]
+            : []),
+          { label: 'Add to archive…', icon: FileArchive, run: actions.addToArchive },
+          { label: 'Compress to ZIP', icon: FileArchive, run: actions.compress }
+        ]
+      },
+      null,
+      {
+        tools: [
+          { label: 'Cut', icon: Scissors, run: actions.cut, keys: 'Ctrl X' },
+          { label: 'Copy', icon: Copy, run: actions.copy, keys: 'Ctrl C' },
+          ...(count === 1 ? [{ label: 'Rename', icon: Pencil, run: actions.rename, keys: 'F2' }] : []),
+          { label: 'Move to Recycle Bin', icon: Trash2, run: actions.trash, keys: 'Del', danger: true }
+        ]
+      },
+      null,
+      { label: 'Copy path', icon: Link, run: actions.copyPath, keys: 'Ctrl Shift C' },
+      { label: 'Show in Windows Explorer', icon: FolderOpen, run: actions.showInExplorer }
+    ]
+  } else {
+    // Empty space in a folder.
+    entries = [
+      {
+        label: 'New',
+        icon: Plus,
+        sub: [
+          { label: 'Folder', icon: FolderPlus, run: actions.newFolder, keys: 'Ctrl Shift N' },
+          { label: 'Text file', icon: FilePlus, run: actions.newFile }
+        ]
+      },
+      null,
+      canPaste ? { label: 'Paste', icon: ClipboardPaste, run: actions.paste, keys: 'Ctrl V' } : null,
+      { label: 'Copy folder path', icon: Link, run: actions.copyPath },
+      null,
+      { label: 'Refresh', icon: RotateCw, run: actions.refresh, keys: 'F5' }
+    ]
+  }
+
+  return <Menu entries={entries} x={menu.x} y={menu.y} onClose={onClose} label={t ? t.name : 'Folder'} />
+}

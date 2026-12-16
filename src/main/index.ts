@@ -1,0 +1,309 @@
+import { app, BrowserWindow, ipcMain, Menu, nativeTheme, protocol, screen, shell } from 'electron'
+import { spawn } from 'node:child_process'
+import { copyFileSync, existsSync, statSync } from 'node:fs'
+import { join } from 'node:path'
+import { APPS, IPC, isAppId, type AppId, type LaunchInfo, type WindowControl } from '@shared/types'
+import { iconFile } from './icons'
+import { JsonFile } from './jsonFile'
+import { parseArgs } from './launch'
+import { flushSettings, getSettings, loadSettings, onSettingsChange, updateSettings } from './settings'
+
+/**
+ * Facet is several apps sharing one install. Every launch is told which app it is
+ * (`--app=player`), and from then on behaves as that app only: its own name, data
+ * folder, taskbar group, icon, single-instance lock and features.
+ */
+
+const TITLE_BAR_HEIGHT = 40
+const args = parseArgs(process.argv)
+const appId: AppId = args.app ?? 'browser'
+const info = APPS[appId]
+
+/** Default window sizes per app. */
+const SIZES: Record<AppId, [number, number]> = {
+  browser: [1280, 820],
+  player: [1024, 640],
+  files: [1100, 720],
+  editor: [1200, 800],
+  images: [1100, 760],
+  pdf: [1000, 900],
+  archiver: [960, 640],
+  music: [1060, 700],
+  mail: [1240, 800]
+}
+/** Apps that keep one window and open new files in it (the others open a new window per launch). */
+const SINGLE_WINDOW = new Set<AppId>(['player', 'images', 'music', 'mail'])
+/** Apps that show PDFs with Chromium's built-in viewer (Vexa's viewer, Docura, files inside Zyvera's archives). */
+const PDF_APPS = new Set<AppId>(['files', 'pdf', 'archiver'])
+
+const isFolder = (p: string): boolean => {
+  try {
+    return statSync(p).isDirectory()
+  } catch {
+    return false
+  }
+}
+
+const launchFiles = new Map<number, string[]>()
+/** Windows whose page has unsaved work (see IPC.setCloseGuard). */
+const guarded = new Set<number>()
+
+/** The command that starts a Facet app (in development Electron also needs the project folder). */
+function appCommand(id: AppId): { exe: string; args: string[] } {
+  return { exe: process.execPath, args: [...(app.isPackaged ? [] : [app.getAppPath()]), `--app=${id}`] }
+}
+
+// Must happen before the app is ready: identity and data folder.
+app.setName(info.name)
+app.setPath('userData', join(app.getPath('appData'), 'Facet', appId))
+// Lets <video> stream local files through facet-media:// with seeking.
+protocol.registerSchemesAsPrivileged([
+  { scheme: 'facet-media', privileges: { standard: true, secure: true, stream: true, supportFetchAPI: true, corsEnabled: true } }
+])
+
+if (!app.requestSingleInstanceLock({ app: appId })) {
+  app.quit()
+} else {
+  app.setAppUserModelId(info.aumid)
+  Menu.setApplicationMenu(null) // no default menu: faster startup, shortcuts are our own
+
+  app.on('second-instance', (_event, argv, cwd) => {
+    const again = parseArgs(argv, cwd)
+    openApp(appId, again.files, true)
+  })
+
+  app.whenReady().then(async () => {
+    loadSettings()
+    migrateOldData()
+    registerIpc()
+    // Load only what this app needs.
+    if (appId === 'browser') (await import('./browser')).setupBrowser()
+    if (appId !== 'browser') (await import('./media')).setupMedia() // Devora uses it for images in Markdown previews
+    if (appId !== 'browser') (await import('./fs')).setupFs()
+    if (appId === 'files') (await import('./search')).setupSearch()
+    if (appId === 'editor') (await import('./editor')).setupEditor()
+    if (appId === 'music') (await import('./music')).setupMusic()
+    if (appId === 'mail') (await import('./mail')).setupMail()
+    createWindow(args.files)
+    if (appId === 'browser') (await import('./drm')).setupDrm()
+  })
+
+  // Settings are shared: changes made here or in another Facet app reach every window.
+  onSettingsChange((next) => {
+    for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.webContents.send(IPC.settingsChanged, next)
+  })
+
+  app.on('window-all-closed', () => {
+    if (process.platform !== 'darwin') app.quit()
+  })
+  app.on('activate', () => {
+    if (BrowserWindow.getAllWindows().length === 0) createWindow([])
+  })
+  app.on('before-quit', () => {
+    flushSettings()
+    JsonFile.flushAll()
+  })
+}
+
+/** Earlier versions kept browser history in the shared folder; copy it into the browser's own folder once. */
+function migrateOldData(): void {
+  if (appId !== 'browser') return
+  const root = join(app.getPath('appData'), 'Facet')
+  for (const name of ['history.json', 'bookmarks.json']) {
+    const from = join(root, name)
+    const to = join(app.getPath('userData'), name)
+    try {
+      if (existsSync(from) && !existsSync(to)) copyFileSync(from, to)
+    } catch {
+      /* not important */
+    }
+  }
+}
+
+function isDark(): boolean {
+  const theme = getSettings().theme
+  return theme === 'dark' || (theme === 'system' && nativeTheme.shouldUseDarkColors)
+}
+
+function createWindow(files: string[]): BrowserWindow {
+  const settings = getSettings()
+  const dark = isDark()
+  const saved = BrowserWindow.getAllWindows().length === 0 ? settings.windowBounds[appId] : undefined
+  const [w, h] = SIZES[appId]
+  const bounds = saved && isOnScreen(saved) ? saved : { width: w, height: h }
+
+  const win = new BrowserWindow({
+    ...bounds,
+    minWidth: 480,
+    minHeight: 320,
+    show: false,
+    title: info.name,
+    icon: iconFile(appId, process.platform === 'win32' ? 'ico' : 'png'),
+    backgroundColor: dark ? '#0d0d14' : '#f6f6fa', // matches the UI so there is no white flash
+    titleBarStyle: 'hidden',
+    titleBarOverlay:
+      process.platform === 'darwin'
+        ? undefined
+        : { color: dark ? '#0d0d14' : '#f6f6fa', symbolColor: dark ? '#e8e8f0' : '#1c1c28', height: TITLE_BAR_HEIGHT },
+    trafficLightPosition: { x: 14, y: 13 },
+    webPreferences: {
+      preload: join(__dirname, '../preload/index.js'),
+      sandbox: true,
+      contextIsolation: true,
+      nodeIntegration: false,
+      spellcheck: false,
+      plugins: PDF_APPS.has(appId), // Chromium's built-in PDF viewer
+      webviewTag: appId === 'browser' // browser tabs are <webview>s; each one is locked down in will-attach-webview
+    }
+  })
+
+  // Windows taskbar: group under this app, with its icon, and relaunch as this app when pinned.
+  if (process.platform === 'win32') {
+    const cmd = appCommand(appId)
+    win.setAppDetails({
+      appId: info.aumid,
+      appIconPath: iconFile(appId, 'ico'),
+      appIconIndex: 0,
+      relaunchCommand: [cmd.exe, ...cmd.args].map((a) => `"${a}"`).join(' '),
+      relaunchDisplayName: info.name
+    })
+  }
+
+  const id = win.webContents.id
+  launchFiles.set(id, files)
+  win.on('closed', () => {
+    launchFiles.delete(id)
+    guarded.delete(id)
+  })
+
+  if (saved?.maximized) win.maximize()
+  win.once('ready-to-show', () => win.show())
+
+  win.on('close', (e) => {
+    // Unsaved work: let the page ask the user; it closes the window again when done.
+    if (guarded.has(id)) {
+      e.preventDefault()
+      if (win.isMinimized()) win.restore()
+      win.focus()
+      win.webContents.send(IPC.closeRequested)
+      return
+    }
+    const b = win.getNormalBounds()
+    updateSettings({ windowBounds: { ...getSettings().windowBounds, [appId]: { ...b, maximized: win.isMaximized() } } })
+  })
+
+  // The app UI never navigates away; links open in the system browser.
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:\/\//i.test(url)) shell.openExternal(url)
+    return { action: 'deny' }
+  })
+  win.webContents.on('will-navigate', (event, url) => {
+    const dev = process.env.ELECTRON_RENDERER_URL
+    if (dev && url.startsWith(dev)) return
+    event.preventDefault()
+    // A link clicked in Vexa's PDF viewer navigates the whole page: open it in Auralis instead.
+    if (PDF_APPS.has(appId) && /^https?:\/\//i.test(url)) openApp('browser', [url])
+  })
+  // Keys typed inside a frame (Vexa's PDF viewer) never reach the page's own shortcuts.
+  // Hand "go back" keys to it, so Esc closes the viewer even after clicking into the PDF.
+  if (PDF_APPS.has(appId)) {
+    win.webContents.on('before-input-event', (_event, input) => {
+      if (input.type !== 'keyDown') return
+      if (input.key !== 'Escape' && !(input.alt && input.key === 'ArrowLeft')) return
+      const focused = win.webContents.focusedFrame
+      if (!focused || focused === win.webContents.mainFrame) return
+      win.webContents.send('facet:forwarded-key', { key: input.key, code: input.code, ctrlKey: input.control, metaKey: input.meta, shiftKey: input.shift, altKey: input.alt })
+    })
+  }
+  // Frames inside the UI (Vexa's PDF viewer) never leave their file: a web link in a PDF opens in Auralis instead.
+  win.webContents.on('will-frame-navigate', (event) => {
+    if (event.isMainFrame) return
+    const url = event.url
+    if (/^facet-media:|^chrome-extension:|^about:blank/i.test(url)) return
+    event.preventDefault()
+    if (/^https?:\/\//i.test(url)) openApp('browser', [url])
+  })
+
+  if (!app.isPackaged && process.env.ELECTRON_RENDERER_URL) win.loadURL(process.env.ELECTRON_RENDERER_URL)
+  else win.loadFile(join(__dirname, '../renderer/index.html'))
+
+  // On a first run, antivirus scanning can stall the very first page load; try once more if it hangs.
+  const watchdog = setTimeout(() => {
+    if (!win.isDestroyed() && win.webContents.isLoading()) win.webContents.reload()
+  }, 20_000)
+  win.webContents.once('did-finish-load', () => clearTimeout(watchdog))
+  return win
+}
+
+function isOnScreen(b: { x: number; y: number; width: number; height: number }): boolean {
+  return screen.getAllDisplays().some(({ workArea: a }) => {
+    const overlapX = Math.min(b.x + b.width, a.x + a.width) - Math.max(b.x, a.x)
+    const overlapY = Math.min(b.y + b.height, a.y + a.height) - Math.max(b.y, a.y)
+    return overlapX > 100 && overlapY > 50
+  })
+}
+
+/**
+ * Opens files or a window in a Facet app. For this app: single-window apps reuse their
+ * window, the others open a new one. Other apps are started as their own process
+ * (if one is already running, its single-instance lock hands it the request).
+ */
+export function openApp(id: AppId, files: string[] = [], relaunch = false): void {
+  if (id === appId) {
+    const existing = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
+    // Devora: a folder gets its own window (like VS Code); single files go to the open window.
+    if (appId === 'editor' && files.some(isFolder)) {
+      createWindow([files.find(isFolder)!])
+      return
+    }
+    // Vexa, Docura and Zyvera open each folder, PDF or archive in a window of its own.
+    if (existing && (SINGLE_WINDOW.has(appId) || (relaunch && files.length > 0 && !['files', 'pdf', 'archiver'].includes(appId)))) {
+      if (existing.isMinimized()) existing.restore()
+      existing.focus()
+      if (files.length) existing.webContents.send(IPC.openFiles, files)
+    } else createWindow(files)
+    return
+  }
+  const cmd = appCommand(id)
+  spawn(cmd.exe, [...cmd.args, ...files], { detached: true, stdio: 'ignore' }).unref()
+}
+
+function registerIpc(): void {
+  ipcMain.handle(IPC.getLaunch, (e): LaunchInfo => ({
+    app: appId,
+    files: launchFiles.get(e.sender.id) ?? [],
+    platform: process.platform,
+    version: app.getVersion()
+  }))
+  ipcMain.handle(IPC.getSettings, () => getSettings())
+  ipcMain.handle(IPC.setSettings, (_e, patch: unknown) => updateSettings(patch))
+  ipcMain.on(IPC.openWindow, () => createWindow([]))
+  ipcMain.on(IPC.openApp, (_e, id: unknown, files: unknown) => {
+    if (!isAppId(id)) return
+    const list = Array.isArray(files) ? files.filter((f): f is string => typeof f === 'string' && f.length < 4096).slice(0, 500) : []
+    openApp(id, list)
+  })
+  ipcMain.on(IPC.setTitleBar, (e, colors: { color: string; symbolColor: string }) => {
+    const win = BrowserWindow.fromWebContents(e.sender)
+    if (!win || process.platform === 'darwin') return
+    if (typeof colors?.color !== 'string' || typeof colors?.symbolColor !== 'string') return
+    win.setBackgroundColor(colors.color)
+    win.setTitleBarOverlay({ color: colors.color, symbolColor: colors.symbolColor, height: TITLE_BAR_HEIGHT })
+  })
+  ipcMain.on(IPC.setCloseGuard, (e, on: unknown) => {
+    if (on === true) guarded.add(e.sender.id)
+    else guarded.delete(e.sender.id)
+  })
+  ipcMain.on(IPC.setFullScreen, (e, on: unknown) => {
+    BrowserWindow.fromWebContents(e.sender)?.setFullScreen(on === true)
+  })
+  ipcMain.on(IPC.windowControl, (e, action: WindowControl) => {
+    const win = BrowserWindow.fromWebContents(e.sender)
+    if (!win) return
+    if (action === 'minimize') win.minimize()
+    else if (action === 'toggle-maximize') (win.isMaximized() ? win.unmaximize() : win.maximize())
+    else if (action === 'close') win.close()
+    else if (action === 'toggle-devtools') win.webContents.toggleDevTools()
+    else if (action === 'reload') win.webContents.reload()
+  })
+}

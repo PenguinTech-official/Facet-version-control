@@ -1,0 +1,19 @@
+Facet
+
+Facet installs four apps that share one runtime: Facet Auralis (browser), Facet Veyra (video player), Facet Vexa (file manager) and Facet Devora (code editor).
+
+Third-party software included:
+
+- Electron (castlabs build with Widevine), MIT License. Widevine is provided by Google under its own terms.
+- Chromium, BSD-style licenses (see LICENSES.chromium.html in the install folder).
+- FFmpeg 6.1 (gyan.dev "essentials" build), GNU General Public License version 3. The FFmpeg source code is
+  available from https://ffmpeg.org/download.html; the build configuration is printed by "ffmpeg -version".
+- FFprobe (from @ffprobe-installer), GNU LGPL/GPL as built.
+- Ghostery adblocker, Mozilla Public License 2.0. Filter lists: EasyList, EasyPrivacy, uBlock Origin lists and
+  others, each under its own license (mostly GPLv3 and CC BY-SA).
+- 7-Zip 24.09 by Igor Pavlov, compiled to WebAssembly (7z-wasm), GNU LGPL 2.1 with the unRAR restriction:
+  the RAR decompression code may not be used to recreate the RAR compression algorithm. Source code is
+  available from https://www.7-zip.org and https://github.com/use-strict/7z-wasm.
+- React, Zustand and Lucide icons, MIT/ISC licenses.
+
+Facet's own files are provided as is, without warranty of any kind.

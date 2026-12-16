@@ -1,0 +1,151 @@
+/** Types and channels used by the Browser module on both sides of IPC. */
+
+export const PARTITION = {
+  normal: 'persist:browser',
+  /** No `persist:` prefix: Electron keeps this session in memory only. */
+  private: 'facet-private'
+} as const
+
+export type SearchEngineId = 'duckduckgo' | 'google' | 'bing' | 'brave' | 'startpage'
+
+export const SEARCH_ENGINES: Record<SearchEngineId, { name: string; url: string }> = {
+  duckduckgo: { name: 'DuckDuckGo', url: 'https://duckduckgo.com/?q=%s' },
+  brave: { name: 'Brave Search', url: 'https://search.brave.com/search?q=%s' },
+  startpage: { name: 'Startpage', url: 'https://www.startpage.com/do/search?q=%s' },
+  google: { name: 'Google', url: 'https://www.google.com/search?q=%s' },
+  bing: { name: 'Bing', url: 'https://www.bing.com/search?q=%s' }
+}
+
+export function isSearchEngineId(v: unknown): v is SearchEngineId {
+  return typeof v === 'string' && v in SEARCH_ENGINES
+}
+
+export interface HistoryEntry {
+  url: string
+  title: string
+  favicon?: string
+  visits: number
+  lastVisit: number
+}
+
+export interface Bookmark {
+  url: string
+  title: string
+  favicon?: string
+  added: number
+}
+
+export interface Suggestion {
+  url: string
+  title: string
+  favicon?: string
+  kind: 'bookmark' | 'history'
+}
+
+export type DownloadState = 'progressing' | 'completed' | 'cancelled' | 'interrupted' | 'paused'
+
+export interface DownloadItem {
+  id: string
+  filename: string
+  path: string
+  url: string
+  received: number
+  total: number
+  state: DownloadState
+  started: number
+  private: boolean
+}
+
+export interface PermissionRequest {
+  id: number
+  webContentsId: number
+  origin: string
+  permission: string
+}
+
+export interface OpenTabRequest {
+  url: string
+  private: boolean
+  background: boolean
+}
+
+export const BROWSER_IPC = {
+  // renderer -> main
+  addVisit: 'browser:add-visit',
+  suggest: 'browser:suggest',
+  topSites: 'browser:top-sites',
+  bookmarks: 'browser:bookmarks',
+  toggleBookmark: 'browser:toggle-bookmark',
+  favicon: 'browser:favicon',
+  clearData: 'browser:clear-data',
+  downloads: 'browser:downloads',
+  downloadAction: 'browser:download-action',
+  answerPermission: 'browser:answer-permission',
+  adblockStatus: 'browser:adblock-status',
+  // main -> renderer
+  bookmarksChanged: 'browser:bookmarks-changed',
+  downloadUpdated: 'browser:download-updated',
+  openTab: 'browser:open-tab',
+  blockedCount: 'browser:blocked-count',
+  permissionRequest: 'browser:permission-request',
+  findInPage: 'browser:find-in-page'
+} as const
+
+export type DownloadAction = 'cancel' | 'pause' | 'resume' | 'open' | 'show' | 'remove'
+
+/** Turns what the user typed into a URL: an address if it looks like one, otherwise a search. */
+export function toUrl(input: string, engine: SearchEngineId): string {
+  const text = input.trim()
+  if (!text) return ''
+  if (/^(https?|file|about|data|view-source):/i.test(text)) return text
+  const looksLikeHost =
+    !/\s/.test(text) &&
+    (/^localhost(:\d+)?(\/|$)/i.test(text) ||
+      /^\d{1,3}(\.\d{1,3}){3}(:\d+)?(\/|$)/.test(text) ||
+      /^[\w-]+(\.[\w-]+)*\.[a-z]{2,}(:\d+)?(\/|$|\?|#)/i.test(text))
+  if (looksLikeHost) {
+    const local = /^(localhost|127\.|\d{1,3}(\.\d{1,3}){3})/.test(text)
+    return (local ? 'http://' : 'https://') + text
+  }
+  return SEARCH_ENGINES[engine].url.replace('%s', encodeURIComponent(text))
+}
+
+/** Query parameters that only exist to track people across sites. */
+export const TRACKING_PARAMS = [
+  /^utm_/i,
+  /^fbclid$/i,
+  /^gclid$/i,
+  /^dclid$/i,
+  /^gbraid$/i,
+  /^wbraid$/i,
+  /^msclkid$/i,
+  /^mc_eid$/i,
+  /^igshid$/i,
+  /^yclid$/i,
+  /^_hsenc$/i,
+  /^_hsmi$/i,
+  /^mkt_tok$/i,
+  /^oly_(anon|enc)_id$/i,
+  /^vero_id$/i,
+  /^twclid$/i,
+  /^ttclid$/i
+]
+
+/** Returns the URL without tracking parameters, or null if there were none. */
+export function stripTracking(url: string): string | null {
+  let parsed: URL
+  try {
+    parsed = new URL(url)
+  } catch {
+    return null
+  }
+  if (!parsed.search) return null
+  let changed = false
+  for (const key of [...parsed.searchParams.keys()]) {
+    if (TRACKING_PARAMS.some((re) => re.test(key))) {
+      parsed.searchParams.delete(key)
+      changed = true
+    }
+  }
+  return changed ? parsed.toString() : null
+}

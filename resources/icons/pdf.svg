@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Facet Docura">
+  <rect x="16" y="16" width="480" height="480" rx="112" fill="#12122A"/>
+  <g transform="translate(106 106) scale(3)">
+    <polygon points="14,2 64,2 86,24 86,98 14,98" fill="#F43F5E"/>
+    <polygon points="14,98 86,98 86,50" fill="#BE123C"/>
+    <polygon points="64,2 86,24 64,24" fill="#FDA4AF"/>
+  </g>
+</svg>

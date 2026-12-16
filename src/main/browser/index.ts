@@ -1,0 +1,337 @@
+import {
+  app,
+  BrowserWindow,
+  clipboard,
+  ipcMain,
+  Menu,
+  session,
+  webContents,
+  type MenuItemConstructorOptions,
+  type Session,
+  type WebContents
+} from 'electron'
+import { BROWSER_IPC, PARTITION, type DownloadAction, type OpenTabRequest, type PermissionRequest, SEARCH_ENGINES } from '@shared/browser'
+import { getSettings, onSettingsChange } from '../settings'
+import { attachSession, forgetCount, resetCount, setAdblockEnabled, adblockReady } from './adblock'
+import { attachDownloads, downloadAction, listDownloads } from './downloads'
+import { addVisit, clearHistory, listBookmarks, loadLibrary, suggest, toggleBookmark, topSites } from './library'
+
+let normal: Session
+let incognito: Session
+
+const isBrowserSession = (ses: Session): boolean => ses === normal || ses === incognito
+
+/** Shortcuts that must work even while a web page has keyboard focus. */
+function isAppShortcut(input: Electron.Input): boolean {
+  const ctrl = input.control || input.meta
+  const k = input.key.toLowerCase()
+  if (input.type !== 'keyDown') return false
+  if (k === 'f5' || k === 'f12' || k === 'f6') return true
+  if (input.alt && !ctrl && (k === 'arrowleft' || k === 'arrowright' || k === 'home')) return true
+  if (!ctrl) return false
+  return ['t', 'w', 'k', 'tab', 'l', 'f', 'r', 'd', 'n', ',', '=', '+', '-', '0', 'p', 'i', 'j'].includes(k) || /^[1-9]$/.test(k)
+}
+
+/** Removes "Electron/x" and "facet/x" so sites see a normal Chrome browser (some refuse to work otherwise). */
+function cleanUserAgent(ua: string): string {
+  return ua.replace(/\s?Electron\/\S+/i, '').replace(/\s?facet\/\S+/i, '')
+}
+
+// ---------- permissions ----------
+
+const ALWAYS_ALLOW = new Set(['fullscreen', 'clipboard-sanitized-write', 'pointerLock', 'keyboardLock'])
+const ASK = new Set(['media', 'geolocation', 'notifications', 'midi', 'midiSysex', 'clipboard-read', 'idle-detection'])
+const decisions = new WeakMap<Session, Map<string, boolean>>() // per session: "origin|permission" -> allowed
+const pending = new Map<number, (allowed: boolean) => void>()
+let permissionCounter = 0
+
+function originOf(url: string): string {
+  try {
+    return new URL(url).origin
+  } catch {
+    return url
+  }
+}
+
+function setupPermissions(ses: Session): void {
+  decisions.set(ses, new Map())
+
+  ses.setPermissionRequestHandler((wc, permission, callback, details) => {
+    if (ALWAYS_ALLOW.has(permission)) return callback(true)
+    if (!ASK.has(permission)) return callback(false)
+    const origin = originOf(details.requestingUrl || wc.getURL())
+    const key = `${origin}|${permission}`
+    const remembered = decisions.get(ses)!.get(key)
+    if (remembered !== undefined) return callback(remembered)
+
+    const host = wc.hostWebContents
+    if (!host || host.isDestroyed()) return callback(false)
+    const id = ++permissionCounter
+    let label: string = permission
+    if (permission === 'media') {
+      const types = (details as Electron.MediaAccessPermissionRequest).mediaTypes ?? []
+      label = types.includes('video') && types.includes('audio') ? 'camera and microphone' : types.includes('video') ? 'camera' : 'microphone'
+    }
+    pending.set(id, (allowed) => {
+      decisions.get(ses)!.set(key, allowed)
+      callback(allowed)
+    })
+    const req: PermissionRequest = { id, webContentsId: wc.id, origin, permission: label }
+    host.send(BROWSER_IPC.permissionRequest, req)
+    // If the page goes away before the user answers, deny.
+    wc.once('destroyed', () => pending.get(id) && (pending.delete(id), callback(false)))
+  })
+
+  ses.setPermissionCheckHandler((_wc, permission, requestingOrigin) => {
+    if (ALWAYS_ALLOW.has(permission)) return true
+    return decisions.get(ses)!.get(`${originOf(requestingOrigin)}|${permission}`) === true
+  })
+}
+
+// ---------- sessions ----------
+
+function setupSession(ses: Session, isPrivate: boolean): void {
+  ses.setUserAgent(cleanUserAgent(ses.getUserAgent()))
+  setupPermissions(ses)
+  attachSession(ses)
+  attachDownloads(ses, isPrivate)
+
+  ses.webRequest.onBeforeSendHeaders({ urls: ['<all_urls>'] }, (details, callback) => {
+    const headers = details.requestHeaders
+    if (getSettings().gpc) {
+      headers['Sec-GPC'] = '1'
+      headers['DNT'] = '1'
+    }
+    callback({ requestHeaders: headers })
+  })
+}
+
+function applySecureDns(on: boolean): void {
+  app.configureHostResolver({
+    secureDnsMode: on ? 'automatic' : 'off',
+    secureDnsServers: on ? ['https://cloudflare-dns.com/dns-query', 'https://dns.quad9.net/dns-query'] : []
+  })
+}
+
+// ---------- pages ----------
+
+function sendOpenTab(from: WebContents, req: OpenTabRequest): void {
+  const host = from.hostWebContents ?? BrowserWindow.getFocusedWindow()?.webContents
+  if (host && !host.isDestroyed()) host.send(BROWSER_IPC.openTab, req)
+}
+
+function contextMenu(wc: WebContents, p: Electron.ContextMenuParams): void {
+  const isPrivate = wc.session === incognito
+  const items: MenuItemConstructorOptions[] = []
+  const open = (url: string, priv: boolean): void => sendOpenTab(wc, { url, private: priv, background: false })
+
+  if (p.linkURL) {
+    items.push(
+      { label: 'Open link in new tab', click: () => sendOpenTab(wc, { url: p.linkURL, private: isPrivate, background: true }) },
+      ...(isPrivate ? [] : [{ label: 'Open link in private tab', click: () => open(p.linkURL, true) }]),
+      { label: 'Copy link address', click: () => clipboard.writeText(p.linkURL) },
+      { type: 'separator' }
+    )
+  }
+  if (p.mediaType === 'image' && p.srcURL) {
+    items.push(
+      { label: 'Open image in new tab', click: () => sendOpenTab(wc, { url: p.srcURL, private: isPrivate, background: true }) },
+      { label: 'Save image', click: () => wc.downloadURL(p.srcURL) },
+      { label: 'Copy image', click: () => wc.copyImageAt(p.x, p.y) },
+      { label: 'Copy image address', click: () => clipboard.writeText(p.srcURL) },
+      { type: 'separator' }
+    )
+  }
+  if (p.isEditable) {
+    items.push(
+      { label: 'Undo', role: 'undo', enabled: p.editFlags.canUndo },
+      { label: 'Redo', role: 'redo', enabled: p.editFlags.canRedo },
+      { type: 'separator' },
+      { label: 'Cut', role: 'cut', enabled: p.editFlags.canCut },
+      { label: 'Copy', role: 'copy', enabled: p.editFlags.canCopy },
+      { label: 'Paste', role: 'paste', enabled: p.editFlags.canPaste },
+      { label: 'Select all', role: 'selectAll' },
+      { type: 'separator' }
+    )
+  } else if (p.selectionText.trim()) {
+    const text = p.selectionText.trim()
+    const engine = SEARCH_ENGINES[getSettings().searchEngine]
+    items.push(
+      { label: 'Copy', role: 'copy' },
+      {
+        label: `Search ${engine.name} for "${text.length > 24 ? text.slice(0, 24) + '…' : text}"`,
+        click: () => sendOpenTab(wc, { url: engine.url.replace('%s', encodeURIComponent(text)), private: isPrivate, background: false })
+      },
+      { type: 'separator' }
+    )
+  }
+  if (!p.linkURL && !p.isEditable && p.mediaType !== 'image' && !p.selectionText.trim()) {
+    items.push(
+      { label: 'Back', enabled: wc.navigationHistory.canGoBack(), click: () => wc.navigationHistory.goBack() },
+      { label: 'Forward', enabled: wc.navigationHistory.canGoForward(), click: () => wc.navigationHistory.goForward() },
+      { label: 'Reload', click: () => wc.reload() },
+      { type: 'separator' }
+    )
+  }
+  items.push({ label: 'Inspect', click: () => wc.inspectElement(p.x, p.y) })
+  Menu.buildFromTemplate(items).popup()
+}
+
+/** Every page in a browser session (tabs and the popups they open) gets the same hardening and behaviour. */
+function setupPage(wc: WebContents): void {
+  wc.setWebRTCIPHandlingPolicy('default_public_interface_only') // don't leak local IPs over WebRTC
+
+  wc.setWindowOpenHandler(({ url, disposition }) => {
+    // Real popups (sign-in windows and the like) need window.opener, so they stay popups.
+    if (disposition === 'new-window') {
+      return {
+        action: 'allow',
+        overrideBrowserWindowOptions: {
+          autoHideMenuBar: true,
+          width: 520,
+          height: 680,
+          webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false }
+        }
+      }
+    }
+    if (/^(https?|about|data|blob):/i.test(url)) {
+      sendOpenTab(wc, { url, private: wc.session === incognito, background: disposition === 'background-tab' })
+    }
+    return { action: 'deny' }
+  })
+
+  wc.on('context-menu', (_e, params) => contextMenu(wc, params))
+
+  wc.on('did-start-navigation', (details) => {
+    if (details.isMainFrame && !details.isSameDocument) resetCount(wc.id)
+  })
+
+  // Forward Facet's shortcuts to the window that hosts this page.
+  wc.on('before-input-event', (event, input) => {
+    const host = wc.hostWebContents
+    if (!host || host.isDestroyed() || !isAppShortcut(input)) return
+    event.preventDefault()
+    host.send('facet:forwarded-key', {
+      key: input.key,
+      code: input.code,
+      ctrlKey: input.control,
+      metaKey: input.meta,
+      shiftKey: input.shift,
+      altKey: input.alt
+    })
+  })
+
+  const id = wc.id
+  wc.once('destroyed', () => forgetCount(id))
+}
+
+export function setupBrowser(): void {
+  loadLibrary()
+  normal = session.fromPartition(PARTITION.normal)
+  incognito = session.fromPartition(PARTITION.private)
+  setupSession(normal, false)
+  setupSession(incognito, true)
+  applySecureDns(getSettings().secureDns)
+
+  onSettingsChange((next, prev) => {
+    if (next.secureDns !== prev.secureDns) applySecureDns(next.secureDns)
+    if (next.adblock !== prev.adblock) setAdblockEnabled(next.adblock)
+  })
+
+  app.on('web-contents-created', (_e, wc) => {
+    // Lock down every <webview> before it attaches: no Node, no custom preload, only our two sessions.
+    wc.on('will-attach-webview', (event, prefs, params) => {
+      delete prefs.preload
+      prefs.nodeIntegration = false
+      prefs.nodeIntegrationInSubFrames = false
+      prefs.contextIsolation = true
+      prefs.sandbox = true
+      prefs.webSecurity = true
+      prefs.allowRunningInsecureContent = false
+      prefs.plugins = true // built-in PDF viewer
+      const partition = params.partition
+      if (partition !== PARTITION.normal && partition !== PARTITION.private) event.preventDefault()
+      if (params.src && !/^(https?|about|data|file):/i.test(params.src)) event.preventDefault()
+    })
+
+    // Pages created in a browser session: tabs and their popups.
+    setImmediate(() => {
+      if (!wc.isDestroyed() && isBrowserSession(wc.session)) setupPage(wc)
+    })
+  })
+
+  // Private browsing leaves nothing behind: when the last private page closes, wipe the session.
+  app.on('web-contents-created', (_e, wc) => {
+    setImmediate(() => {
+      if (wc.isDestroyed() || wc.session !== incognito) return
+      wc.once('destroyed', () => {
+        setTimeout(() => {
+          const left = webContents.getAllWebContents().some((w) => !w.isDestroyed() && w.session === incognito)
+          if (!left) {
+            incognito.clearStorageData()
+            incognito.clearCache()
+            incognito.clearAuthCache()
+            decisions.set(incognito, new Map())
+          }
+        }, 500)
+      })
+    })
+  })
+
+  registerIpc()
+}
+
+function registerIpc(): void {
+  ipcMain.on(BROWSER_IPC.addVisit, (_e, v) => addVisit(v ?? {}))
+  ipcMain.handle(BROWSER_IPC.suggest, (_e, q) => suggest(q))
+  ipcMain.handle(BROWSER_IPC.topSites, () => topSites())
+  ipcMain.handle(BROWSER_IPC.bookmarks, () => listBookmarks())
+  ipcMain.handle(BROWSER_IPC.toggleBookmark, (_e, v) => {
+    const added = toggleBookmark(v ?? {})
+    const list = listBookmarks()
+    for (const w of BrowserWindow.getAllWindows()) w.webContents.send(BROWSER_IPC.bookmarksChanged, list)
+    return added
+  })
+  ipcMain.handle(BROWSER_IPC.favicon, (_e, url: unknown, isPrivate: unknown) => fetchFavicon(url, isPrivate === true))
+  ipcMain.handle(BROWSER_IPC.clearData, async () => {
+    clearHistory()
+    await Promise.all([normal.clearStorageData(), normal.clearCache(), normal.clearAuthCache()])
+  })
+  ipcMain.handle(BROWSER_IPC.downloads, () => listDownloads())
+  ipcMain.on(BROWSER_IPC.downloadAction, (_e, id, action: DownloadAction) => downloadAction(id, action))
+  ipcMain.on(BROWSER_IPC.answerPermission, (_e, id: unknown, allowed: unknown) => {
+    const resolve = typeof id === 'number' ? pending.get(id) : undefined
+    if (!resolve) return
+    pending.delete(id as number)
+    resolve(allowed === true)
+  })
+  ipcMain.handle(BROWSER_IPC.adblockStatus, () => adblockReady())
+}
+
+// ---------- favicons ----------
+
+const faviconCache = new Map<string, string | null>()
+
+/** Downloads a site's icon through the browser session and returns it as a data URL, so the UI never contacts sites itself. */
+async function fetchFavicon(url: unknown, isPrivate: boolean): Promise<string | null> {
+  if (typeof url !== 'string' || !/^https?:\/\//i.test(url)) {
+    return typeof url === 'string' && /^data:image\//.test(url) && url.length < 200_000 ? url : null
+  }
+  if (faviconCache.has(url)) return faviconCache.get(url)!
+  let result: string | null = null
+  try {
+    const res = await (isPrivate ? incognito : normal).fetch(url, { signal: AbortSignal.timeout(6000) })
+    const type = res.headers.get('content-type') ?? 'image/x-icon'
+    if (res.ok && type.startsWith('image/')) {
+      const buf = Buffer.from(await res.arrayBuffer())
+      if (buf.length < 150_000) result = `data:${type.split(';')[0]};base64,${buf.toString('base64')}`
+    }
+  } catch {
+    /* no icon */
+  }
+  if (!isPrivate) {
+    if (faviconCache.size > 500) faviconCache.delete(faviconCache.keys().next().value as string)
+    faviconCache.set(url, result)
+  }
+  return result
+}

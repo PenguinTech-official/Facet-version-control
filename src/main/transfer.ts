@@ -1,0 +1,201 @@
+import { shell, type WebContents } from 'electron'
+import { constants, existsSync } from 'node:fs'
+import { copyFile, lstat, mkdir, open, readdir, readlink, rename, rm, symlink, utimes } from 'node:fs/promises'
+import { basename, dirname, join, resolve } from 'node:path'
+import type { OpResult } from '@shared/fs'
+import { JobCancelled, runJob, startJob, type Job } from './jobs'
+import { uniqueName } from './paths'
+
+/**
+ * Copy, move and Recycle Bin jobs with progress (bytes, speed, time left), pause and cancel.
+ * Small files go through the system copy, several at once; big ones one at a time in 8 MB pieces (reading the next
+ * while writing the last), so the progress moves and pause/cancel act at once. Cancelling keeps what's finished
+ * and removes a half-copied file.
+ */
+
+/** Files under this size are copied in one go by Windows (CopyFileEx). */
+const SMALL = 8 * 1024 * 1024
+const CHUNK = 8 * 1024 * 1024
+/** Files copied at once: many small files go much faster in parallel. */
+const PARALLEL = 6
+
+interface FileStep {
+  from: string
+  to: string
+  size: number
+  atime: Date
+  mtime: Date
+  link?: boolean
+}
+
+interface Plan {
+  dirs: string[]
+  files: FileStep[]
+  bytes: number
+}
+
+const fail = (err: unknown): OpResult => ({ ok: false, error: err instanceof Error ? err.message.replace(/^\w+: /, '') : String(err) })
+
+/** Lists everything under src to copy to target (folders first, in order). */
+async function planCopy(src: string, target: string, plan: Plan, job: Job): Promise<void> {
+  const s = await lstat(src)
+  if (s.isSymbolicLink()) {
+    plan.files.push({ from: src, to: target, size: 0, atime: s.atime, mtime: s.mtime, link: true })
+    return
+  }
+  if (!s.isDirectory()) {
+    plan.files.push({ from: src, to: target, size: s.size, atime: s.atime, mtime: s.mtime })
+    plan.bytes += s.size
+    return
+  }
+  plan.dirs.push(target)
+  const list = await readdir(src)
+  // Show that something's happening while a big folder is counted.
+  job.progress({ itemsTotal: plan.files.length, total: plan.bytes, current: basename(src) })
+  await job.checkpoint()
+  for (const name of list) await planCopy(join(src, name), join(target, name), plan, job)
+}
+
+async function copyOne(f: FileStep, job: Job): Promise<void> {
+  await job.checkpoint()
+  const name = basename(f.from)
+  if (f.link) {
+    await symlink(await readlink(f.from), f.to)
+  } else if (f.size < SMALL) {
+    await copyFile(f.from, f.to, constants.COPYFILE_EXCL)
+    job.add(f.size, name)
+  } else {
+    const src = await open(f.from, 'r')
+    let dst
+    try {
+      dst = await open(f.to, 'wx')
+      const out = dst
+      // Reads the next piece while the last one is written (as fast as Windows' own copy, and it can stop).
+      const bufs = [Buffer.allocUnsafe(CHUNK), Buffer.allocUnsafe(CHUNK)]
+      let k = 0
+      let pos = 0
+      let r = await src.read(bufs[0], 0, CHUNK, 0)
+      while (r.bytesRead) {
+        const n = r.bytesRead
+        const write = out.write(bufs[k], 0, n, pos)
+        pos += n
+        k ^= 1
+        const next = src.read(bufs[k], 0, CHUNK, pos)
+        await write
+        job.add(n, name)
+        try {
+          await job.checkpoint()
+        } catch (err) {
+          await next.catch(() => undefined)
+          throw err
+        }
+        r = await next
+      }
+      await dst.close()
+      dst = undefined
+      await utimes(f.to, f.atime, f.mtime).catch(() => undefined)
+    } catch (err) {
+      await dst?.close().catch(() => undefined)
+      if (dst !== undefined || err instanceof JobCancelled) await rm(f.to, { force: true }).catch(() => undefined) // half-copied
+      throw err
+    } finally {
+      await src.close().catch(() => undefined)
+    }
+  }
+  job.progress({ itemsDone: job.info.itemsDone + 1 })
+}
+
+async function runPlan(plan: Plan, job: Job): Promise<void> {
+  for (const d of plan.dirs) await mkdir(d, { recursive: true })
+  let next = 0
+  let error: unknown = null
+  // Big files take turns: several at once only makes a disk seek back and forth.
+  let bigTurn: Promise<void> = Promise.resolve()
+  const worker = async (): Promise<void> => {
+    while (next < plan.files.length && !error) {
+      const f = plan.files[next++]
+      try {
+        if (f.size >= SMALL) {
+          const mine = bigTurn.then(() => copyOne(f, job))
+          bigTurn = mine.catch(() => undefined)
+          await mine
+        } else await copyOne(f, job)
+      } catch (err) {
+        error ??= err
+      }
+    }
+  }
+  await Promise.all(Array.from({ length: PARALLEL }, worker))
+  if (error) throw error
+  // Folders keep their dates after their files are written.
+}
+
+const items = (n: number): string => (n === 1 ? '1 item' : `${n.toLocaleString()} items`)
+const folderName = (p: string): string => basename(p) || p
+
+/** Copies or moves items into destDir (new names for clashes, like "name (2).ext"), as a job with progress. */
+export async function copyOrMove(sender: WebContents, sources: string[], destDir: string, move: boolean): Promise<OpResult> {
+  const job = startJob(sender, move ? 'move' : 'copy', `${move ? 'Moving' : 'Copying'} ${items(sources.length)} to ${folderName(destDir)}`)
+  try {
+    const paths = await runJob(job, async () => {
+      const done: string[] = []
+      const plan: Plan = { dirs: [], files: [], bytes: 0 }
+      const toDelete: string[] = []
+      const dest = resolve(destDir)
+      if (!existsSync(dest)) throw new Error(`The folder "${folderName(destDir)}" doesn't exist any more.`)
+      const taken = new Set<string>()
+      for (const src of sources) {
+        const from = resolve(src)
+        if (dest === from || dest.toLowerCase().startsWith(from.toLowerCase() + '\\') || dest.startsWith(from + '/')) {
+          throw new Error(`Can't put "${basename(src)}" inside itself.`)
+        }
+        if (move && dirname(from).toLowerCase() === dest.toLowerCase()) continue // already there
+        // A free name, also among the items of this job (two sources can have the same name).
+        const target = join(destDir, uniqueName(basename(src), (n) => taken.has(n.toLowerCase()) || existsSync(join(destDir, n))))
+        taken.add(basename(target).toLowerCase())
+        if (move) {
+          try {
+            await rename(from, target) // same drive: instant
+            done.push(target)
+            continue
+          } catch (err) {
+            if ((err as NodeJS.ErrnoException).code !== 'EXDEV') throw err
+            toDelete.push(from) // another drive: copy, then delete
+          }
+        }
+        await planCopy(from, target, plan, job)
+        done.push(target)
+      }
+      job.progress({ total: plan.bytes, itemsTotal: plan.files.length })
+      await runPlan(plan, job)
+      for (const src of toDelete) {
+        await job.checkpoint()
+        await rm(src, { recursive: true, force: true })
+      }
+      return done
+    })
+    return { ok: true, paths }
+  } catch (err) {
+    return fail(err)
+  }
+}
+
+/** Moves items to the Recycle Bin one by one, as a job (pausable, cancellable between items). */
+export async function trashItems(sender: WebContents, paths: string[]): Promise<OpResult> {
+  const job = startJob(sender, 'delete', `Moving ${items(paths.length)} to the Recycle Bin`, { unit: 'items' })
+  job.progress({ total: paths.length, itemsTotal: paths.length })
+  try {
+    await runJob(job, async () => {
+      for (const p of paths) {
+        await job.checkpoint()
+        job.progress({ current: basename(p) })
+        await shell.trashItem(p)
+        job.add(1)
+        job.progress({ itemsDone: job.info.itemsDone + 1 })
+      }
+    })
+    return { ok: true }
+  } catch (err) {
+    return fail(err)
+  }
+}

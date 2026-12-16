@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Facet Zyvera">
+  <rect x="16" y="16" width="480" height="480" rx="112" fill="#12122A"/>
+  <g transform="translate(106 106) scale(3)">
+    <polygon points="6,28 50,8 94,28 50,48" fill="#F9A8D4"/>
+    <polygon points="6,28 50,48 50,96 6,76" fill="#EC4899"/>
+    <polygon points="94,28 50,48 50,96 94,76" fill="#BE185D"/>
+  </g>
+</svg>

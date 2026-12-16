@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Facet Sonora">
+  <rect x="16" y="16" width="480" height="480" rx="112" fill="#12122A"/>
+  <g transform="translate(106 106) scale(3)">
+    <polygon points="16,74 40,60 56,78 32,92" fill="#FB923C"/>
+    <polygon points="46,10 58,10 58,76 46,66" fill="#EA580C"/>
+    <polygon points="58,10 88,28 88,46 58,28" fill="#FDBA74"/>
+  </g>
+</svg>

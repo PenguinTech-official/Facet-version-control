@@ -1,0 +1,408 @@
+import type React from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import type { WebviewTag } from 'electron'
+import { ArrowLeft, ArrowRight, ChevronDown, ChevronUp, RotateCw, TriangleAlert, X } from 'lucide-react'
+import { PARTITION } from '@shared/browser'
+import { moduleKeys } from '../../hooks/useShortcuts'
+import { useStore } from '../../store'
+
+interface ModuleProps {
+  tabId: string
+  active: boolean
+}
+import { Omnibox } from './Omnibox'
+import { usePageEvents, useBookmarks } from './pageEvents'
+import { DownloadsButton, ShieldButton } from './Popovers'
+import { StartPage } from './StartPage'
+
+const ZOOM_STEPS = [0.33, 0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3]
+
+interface FindState {
+  open: boolean
+  text: string
+  active: number
+  total: number
+}
+
+/** One browser tab. Each Facet tab of kind "browser" is a single web page in its own process. */
+export default function BrowserModule({ tabId, active }: ModuleProps) {
+  const tab = useStore((s) => s.tabs.find((t) => t.id === tabId))
+  const engine = useStore((s) => s.settings.searchEngine)
+  const sleepMin = useStore((s) => s.settings.sleepTabsMin)
+  const setTabMeta = useStore((s) => s.setTabMeta)
+  const isPrivate = tab?.private === true
+
+  const [src, setSrc] = useState(tab?.url ?? '') // address the <webview> is created with
+  const [url, setUrl] = useState(tab?.url ?? '') // address currently shown
+  const [view, setView] = useState<WebviewTag | null>(null)
+  const [ready, setReady] = useState(false)
+  const [wcId, setWcId] = useState<number | null>(null)
+  const [nav, setNav] = useState({ back: false, forward: false })
+  const [loading, setLoading] = useState(false)
+  const [asleep, setAsleep] = useState(false)
+  const [error, setError] = useState<{ code: number; text: string; url: string } | null>(null)
+  const [crashed, setCrashed] = useState(false)
+  const [hoverUrl, setHoverUrl] = useState('')
+  const [zoom, setZoom] = useState(1)
+  const [find, setFind] = useState<FindState>({ open: false, text: '', active: 0, total: 0 })
+  const [downloadsOpen, setDownloadsOpen] = useState(false)
+
+  const omniRef = useRef<HTMLInputElement>(null)
+  const findRef = useRef<HTMLInputElement>(null)
+  const urlRef = useRef(url)
+  urlRef.current = url
+  const faviconRef = useRef<string | undefined>(undefined)
+
+  const blocked = usePageEvents((s) => (wcId !== null ? (s.blocked[wcId] ?? 0) : 0))
+  const allPermissions = usePageEvents((s) => s.permissions)
+  const permissions = useMemo(() => allPermissions.filter((p) => p.webContentsId === wcId), [allPermissions, wcId])
+  const answer = usePageEvents((s) => s.answer)
+  const bookmarked = useBookmarks((s) => s.bookmarks.some((b) => b.url === url))
+
+  // ---------- navigation ----------
+
+  const navigate = useCallback(
+    (target: string) => {
+      if (!target) return
+      setError(null)
+      setCrashed(false)
+      if (view && ready) view.loadURL(target).catch(() => undefined) // failures arrive as did-fail-load
+      else {
+        setSrc(target)
+        setUrl(target)
+      }
+    },
+    [view, ready]
+  )
+
+  const reload = useCallback(
+    (hard = false) => {
+      if (!view || !ready) return
+      setError(null)
+      if (crashed) {
+        setCrashed(false)
+        view.loadURL(urlRef.current)
+      } else if (hard) view.reloadIgnoringCache()
+      else view.reload()
+    },
+    [view, ready, crashed]
+  )
+
+  const setZoomLevel = useCallback(
+    (z: number) => {
+      setZoom(z)
+      view?.setZoomFactor(z)
+    },
+    [view]
+  )
+
+  const zoomStep = (dir: 1 | -1): void => {
+    const i = ZOOM_STEPS.findIndex((z) => z >= zoom - 0.001)
+    const next = ZOOM_STEPS[Math.max(0, Math.min(ZOOM_STEPS.length - 1, (i < 0 ? 6 : i) + dir))]
+    setZoomLevel(next)
+  }
+
+  const toggleBookmark = useCallback(() => {
+    if (!/^https?:/.test(urlRef.current) || !view) return
+    window.facet.browser.toggleBookmark({ url: urlRef.current, title: view.getTitle(), favicon: faviconRef.current })
+  }, [view])
+
+  // ---------- page events ----------
+
+  useEffect(() => {
+    if (!view) return
+    const updateNav = (): void => {
+      try {
+        setNav({ back: view.canGoBack(), forward: view.canGoForward() })
+      } catch {
+        /* not attached yet */
+      }
+    }
+    const record = (extra: { title?: string; favicon?: string } = {}): void => {
+      if (isPrivate) return
+      const u = view.getURL()
+      if (!/^https?:/.test(u)) return
+      window.facet.browser.addVisit({ url: u, title: extra.title ?? view.getTitle(), favicon: extra.favicon ?? faviconRef.current })
+    }
+
+    const handlers: Record<string, (e: never) => void> = {
+      'dom-ready': () => {
+        setReady(true)
+        setWcId(view.getWebContentsId())
+        updateNav()
+      },
+      'did-start-loading': () => {
+        setLoading(true)
+        setTabMeta(tabId, { loading: true })
+      },
+      'did-stop-loading': () => {
+        setLoading(false)
+        setTabMeta(tabId, { loading: false })
+        updateNav()
+      },
+      'did-navigate': (e: { url: string }) => {
+        const prevHost = hostOf(urlRef.current)
+        setUrl(e.url)
+        setError(null)
+        updateNav()
+        if (hostOf(e.url) !== prevHost) {
+          faviconRef.current = undefined
+          setTabMeta(tabId, { favicon: undefined })
+        }
+        record()
+      },
+      'did-navigate-in-page': (e: { url: string; isMainFrame: boolean }) => {
+        if (!e.isMainFrame) return
+        setUrl(e.url)
+        updateNav()
+        record()
+      },
+      'page-title-updated': (e: { title: string }) => {
+        setTabMeta(tabId, { title: e.title || hostOf(view.getURL()) })
+        record({ title: e.title })
+      },
+      'page-favicon-updated': (e: { favicons: string[] }) => {
+        const first = e.favicons[0]
+        if (!first) return
+        window.facet.browser.favicon(first, isPrivate).then((icon) => {
+          if (!icon) return
+          faviconRef.current = icon
+          setTabMeta(tabId, { favicon: icon })
+          record({ favicon: icon })
+        })
+      },
+      'did-fail-load': (e: { errorCode: number; errorDescription: string; validatedURL: string; isMainFrame: boolean }) => {
+        // -3 = aborted (the user navigated elsewhere or stopped): not an error.
+        if (e.isMainFrame && e.errorCode !== -3) setError({ code: e.errorCode, text: e.errorDescription, url: e.validatedURL })
+      },
+      'render-process-gone': () => setCrashed(true),
+      'update-target-url': (e: { url: string }) => setHoverUrl(e.url),
+      'found-in-page': (e: { result: { activeMatchOrdinal: number; matches: number } }) =>
+        setFind((f) => ({ ...f, active: e.result.activeMatchOrdinal, total: e.result.matches })),
+      'enter-html-full-screen': () => document.documentElement.classList.add('page-fullscreen'),
+      'leave-html-full-screen': () => document.documentElement.classList.remove('page-fullscreen')
+    }
+    for (const [name, fn] of Object.entries(handlers)) view.addEventListener(name, fn as EventListener)
+    return () => {
+      for (const [name, fn] of Object.entries(handlers)) view.removeEventListener(name, fn as EventListener)
+    }
+  }, [view, tabId, isPrivate, setTabMeta])
+
+  // Keep zoom when the page changes.
+  useEffect(() => {
+    if (view && ready && zoom !== 1) view.setZoomFactor(zoom)
+  }, [view, ready, url, zoom])
+
+  // ---------- sleeping tabs ----------
+
+  const hiddenSince = useRef<number | null>(null)
+  useEffect(() => {
+    hiddenSince.current = active ? null : Date.now()
+    if (active && asleep) {
+      setAsleep(false)
+      setReady(false)
+      setTabMeta(tabId, { asleep: false })
+    }
+  }, [active, asleep, tabId, setTabMeta])
+
+  useEffect(() => {
+    if (active || isPrivate || !sleepMin || !src || asleep) return
+    const timer = setInterval(() => {
+      const since = hiddenSince.current
+      if (!since || Date.now() - since < sleepMin * 60_000) return
+      try {
+        if (view?.isCurrentlyAudible()) return // never put a tab that's playing sound to sleep
+      } catch {
+        /* ignore */
+      }
+      setSrc(urlRef.current)
+      setReady(false)
+      setView(null)
+      setAsleep(true)
+      setTabMeta(tabId, { asleep: true, loading: false })
+    }, 30_000)
+    return () => clearInterval(timer)
+  }, [active, isPrivate, sleepMin, src, asleep, view, tabId, setTabMeta])
+
+  // ---------- keyboard ----------
+
+  const openFind = (): void => {
+    setFind((f) => ({ ...f, open: true }))
+    requestAnimationFrame(() => findRef.current?.select())
+  }
+
+  const keyHandler = useRef<(e: KeyboardEvent) => boolean>(() => false)
+  keyHandler.current = (e) => {
+    const ctrl = e.ctrlKey || e.metaKey
+    const k = e.key.toLowerCase()
+    if ((ctrl && k === 'l') || k === 'f6' || (e.altKey && k === 'd')) {
+      omniRef.current?.focus()
+      return true
+    }
+    if (ctrl && k === 'j') {
+      setDownloadsOpen(true)
+      return true
+    }
+    if (!view || !ready) return false
+    if (ctrl && k === 'f') return openFind(), true
+    if ((ctrl && k === 'r') || k === 'f5') return reload(e.shiftKey), true
+    if (e.altKey && k === 'arrowleft') return view.canGoBack() && view.goBack(), true
+    if (e.altKey && k === 'arrowright') return view.canGoForward() && view.goForward(), true
+    if (ctrl && k === 'd') return toggleBookmark(), true
+    if (ctrl && (k === '=' || k === '+')) return zoomStep(1), true
+    if (ctrl && k === '-') return zoomStep(-1), true
+    if (ctrl && k === '0') return setZoomLevel(1), true
+    if (k === 'f12' || (ctrl && e.shiftKey && k === 'i')) {
+      if (view.isDevToolsOpened()) view.closeDevTools()
+      else view.openDevTools()
+      return true
+    }
+    return false
+  }
+
+  useEffect(() => {
+    if (!active) return
+    const handler = (e: KeyboardEvent): boolean => keyHandler.current(e)
+    moduleKeys.current = handler
+    return () => {
+      if (moduleKeys.current === handler) moduleKeys.current = null
+    }
+  }, [active])
+
+  // ---------- find in page ----------
+
+  const runFind = (text: string, forward = true, findNext = false): void => {
+    if (!view || !ready) return
+    if (!text) {
+      view.stopFindInPage('clearSelection')
+      setFind((f) => ({ ...f, active: 0, total: 0 }))
+      return
+    }
+    view.findInPage(text, { forward, findNext })
+  }
+
+  const closeFind = (): void => {
+    view?.stopFindInPage('keepSelection')
+    setFind({ open: false, text: '', active: 0, total: 0 })
+  }
+
+  if (!tab) return null
+  const showPage = src !== '' && !asleep
+  const canBookmark = !isPrivate && /^https?:/.test(url)
+
+  return (
+    <div className={`browser${isPrivate ? ' private' : ''}`}>
+      <div className="browser-toolbar">
+        <button className="tool-btn" disabled={!nav.back} onClick={() => view?.goBack()} title="Back (Alt+Left)" aria-label="Back">
+          <ArrowLeft size={17} />
+        </button>
+        <button className="tool-btn" disabled={!nav.forward} onClick={() => view?.goForward()} title="Forward (Alt+Right)" aria-label="Forward">
+          <ArrowRight size={17} />
+        </button>
+        {loading ? (
+          <button className="tool-btn" onClick={() => view?.stop()} title="Stop" aria-label="Stop loading">
+            <X size={17} />
+          </button>
+        ) : (
+          <button className="tool-btn" disabled={!showPage} onClick={() => reload()} title="Reload (Ctrl+R)" aria-label="Reload">
+            <RotateCw size={16} />
+          </button>
+        )}
+
+        <Omnibox
+          ref={omniRef}
+          url={showPage || asleep ? url : ''}
+          isPrivate={isPrivate}
+          engine={engine}
+          bookmarked={bookmarked}
+          canBookmark={canBookmark}
+          zoom={zoom}
+          onNavigate={navigate}
+          onToggleBookmark={toggleBookmark}
+          onResetZoom={() => setZoomLevel(1)}
+        />
+
+        <ShieldButton url={url} blocked={blocked} onReload={() => reload()} />
+        {active && <DownloadsButton forceOpen={downloadsOpen} onClosed={() => setDownloadsOpen(false)} />}
+      </div>
+
+      {loading && <div className="browser-progress" />}
+
+      {permissions.map((p) => (
+        <div key={p.id} className="permission-bar" role="alert">
+          <span>
+            <strong>{hostOf(p.origin) || p.origin}</strong> wants to use your {p.permission}.
+          </span>
+          <button className="btn" onClick={() => answer(p.id, false)}>
+            Block
+          </button>
+          <button className="btn primary" onClick={() => answer(p.id, true)}>
+            Allow
+          </button>
+        </div>
+      ))}
+
+      <div className="browser-page">
+        {showPage ? (
+          <webview ref={setView as unknown as React.Ref<HTMLElement>} src={src} partition={isPrivate ? PARTITION.private : PARTITION.normal} className="webview" {...({ allowpopups: "true" } as object)} />
+        ) : asleep ? (
+          <div className="page-message">This tab is asleep to save memory.</div>
+        ) : (
+          <StartPage isPrivate={isPrivate} engine={engine} active={active} onNavigate={navigate} />
+        )}
+
+        {find.open && (
+          <div className="find-bar">
+            <input
+              ref={findRef}
+              value={find.text}
+              placeholder="Find in page"
+              aria-label="Find in page"
+              spellCheck={false}
+              onChange={(e) => {
+                setFind((f) => ({ ...f, text: e.target.value }))
+                runFind(e.target.value)
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') runFind(find.text, !e.shiftKey, true)
+                else if (e.key === 'Escape') closeFind()
+              }}
+            />
+            <span className="find-count">{find.text ? `${find.active}/${find.total}` : ''}</span>
+            <button className="icon-btn" aria-label="Previous match" onClick={() => runFind(find.text, false, true)}>
+              <ChevronUp size={15} />
+            </button>
+            <button className="icon-btn" aria-label="Next match" onClick={() => runFind(find.text, true, true)}>
+              <ChevronDown size={15} />
+            </button>
+            <button className="icon-btn" aria-label="Close find bar" onClick={closeFind}>
+              <X size={15} />
+            </button>
+          </div>
+        )}
+
+        {(error || crashed) && (
+          <div className="page-error">
+            <TriangleAlert size={34} />
+            <h2>{crashed ? 'This page crashed' : "This page couldn't load"}</h2>
+            <p className="setting-hint">{crashed ? 'Something went wrong while showing this page.' : `${error!.text} (${error!.code})`}</p>
+            {error && <p className="page-error-url">{error.url}</p>}
+            <button className="btn primary" onClick={() => reload()}>
+              Try again
+            </button>
+          </div>
+        )}
+
+        {hoverUrl && <div className="status-bubble">{hoverUrl}</div>}
+      </div>
+    </div>
+  )
+}
+
+function hostOf(url: string): string {
+  try {
+    return new URL(url).hostname.replace(/^www\./, '')
+  } catch {
+    return ''
+  }
+}
