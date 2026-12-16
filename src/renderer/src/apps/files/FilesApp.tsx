@@ -49,7 +49,7 @@ import { formatSize, type FileEntry, type FileStat, type OpResult, type Place } 
 import { ARCHIVE_EXTS, isArchiveName, type ArchiveProgress, type CreateOptions } from '@shared/archive'
 import type { SearchEvent } from '@shared/search'
 import { CompressDialog, PasswordDialog } from './ArchiveDialogs'
-import { JobsPanel, JobsSummary, useJobs } from './JobsPanel'
+import { JobsCenter, useJobs } from './JobsPanel'
 import { NetworkPage } from './NetworkPage'
 import { AppIcon } from '../../components/AppIcon'
 import { NETWORK, splitUnc } from '@shared/network'
@@ -292,11 +292,12 @@ export default function FilesApp({ zyvera = false }: { zyvera?: boolean } = {}) 
   const [pwAsk, setPwAsk] = useState<{ archive: string; error?: string; busy?: boolean; answer(ok: boolean): void } | null>(null)
   const [progress, setProgress] = useState<ArchiveProgress | null>(null)
   const busy = useRef(0)
-  // Copy, move, delete and archive jobs, shown in the panel above the status bar.
-  const [jobsOpen, setJobsOpen] = useState(true)
+  // Copy, move, delete and archive jobs: a pill in the status bar and the list it opens.
+  const [jobsOpen, setJobsOpen] = useState(false)
   const [dismissed, setDismissed] = useState<Set<number>>(new Set())
   const allJobs = useJobs((j) => j.state === 'failed' && setJobsOpen(true))
   const jobs = allJobs.filter((j) => !dismissed.has(j.id))
+  const dismissJob = useCallback((id: number) => setDismissed((s) => new Set(s).add(id)), [])
   /** The PDF shown over the file list (path is a real file: inside an archive, the extracted copy). */
   const [viewer, setViewer] = useState<{ entry: FileEntry; path: string } | null>(null)
   /** The image viewer: every image in the folder, and the one shown. */
@@ -1034,7 +1035,7 @@ export default function FilesApp({ zyvera = false }: { zyvera?: boolean } = {}) 
             </div>
             {notice?.error && <p className="field-error">{notice.text}</p>}
           </div>
-          <JobsPanel jobs={jobs} open={jobsOpen} onDismiss={(id) => setDismissed((s) => new Set(s).add(id))} />
+          <JobsCenter jobs={jobs} open pill={false} onOpenChange={setJobsOpen} onDismiss={dismissJob} />
           {compressItems && compressItems.length > 0 && (
             <CompressDialog
               items={compressItems}
@@ -1358,8 +1359,6 @@ export default function FilesApp({ zyvera = false }: { zyvera?: boolean } = {}) 
             )}
           </div>
 
-          <JobsPanel jobs={jobs} open={jobsOpen} onDismiss={(id) => setDismissed((s) => new Set(s).add(id))} />
-
           <footer className="files-status">
             <span>
               {search ? searchStatus(search) : path === THIS_PC ? `${drives.length} drives` : path === NETWORK ? 'Network' : `${shown.length} item${shown.length === 1 ? '' : 's'}`}
@@ -1379,7 +1378,7 @@ export default function FilesApp({ zyvera = false }: { zyvera?: boolean } = {}) 
                 </button>
               </span>
             )}
-            <JobsSummary jobs={jobs} open={jobsOpen} onToggle={() => setJobsOpen((o) => !o)} />
+            <JobsCenter jobs={jobs} open={jobsOpen} onOpenChange={setJobsOpen} onDismiss={dismissJob} />
           </footer>
 
           {images && (

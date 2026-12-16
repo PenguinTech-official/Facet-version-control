@@ -91,7 +91,7 @@ GZ, BZ2, XZ, ISO, CAB, JAR, WIM, and more (zipx, lzh, arj, cpio, rpm, deb, dmg, 
 - **Extract**: **Copy** then **Paste** in any folder, **Extract to…**, **Extract all**, or right-click an archive for
   **Extract to “name”**.
 - **Passwords**: Vexa asks when an archive needs one, and remembers it until you close Vexa (never saved).
-- Progress shows in the progress panel above the status bar, with **Cancel**.
+- Progress shows in the job list that opens from the status bar's pill, with **Cancel**.
 - **Open in Zyvera** (in the archive's toolbar) opens it in the archive manager app.
 - Files opened from an archive are temporary copies, so changes to them are not saved back into the archive.
 - **RAR**: Vexa opens and extracts RAR. Creating RAR needs WinRAR (a closed format only WinRAR may write): when it's
@@ -128,9 +128,10 @@ Web links in a PDF open in Auralis.
 
 ## Vexa copying, menus and network
 
-- **Progress**: copying, moving, deleting and archive work show in a panel above the status bar: progress, speed,
-  time left, **Pause** and **Cancel** (a cancelled copy keeps what finished and removes the half-copied file).
-  The status bar's "2 jobs running" opens and closes it.
+- **Progress**: copying, moving, deleting and archive work show as a pill in the status bar (a small ring and
+  "2 jobs · 58%"). It opens a list of jobs, one tile each: progress, speed, time left, **Pause** and **Cancel** (a
+  cancelled copy keeps what finished and removes the half-copied file), plus **Pause all** and **Clear finished**.
+  The list opens by itself when a job starts or fails; click outside it or press Esc to close it.
 - **Right-click menu**: Open, **Open with** (Facet's apps, the default app, Windows' "Choose another app…"),
   a **Zyvera** submenu (extract, test, add to archive), a row of icons for cut, copy, rename and delete, copy path.
   Arrow keys, Enter, → into submenus, ← and Esc back.

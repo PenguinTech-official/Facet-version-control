@@ -171,6 +171,12 @@ Measured with a 20,200-item folder:
   - An index of a folder also answers searches in every folder inside it.
 - Measured (dev build): typing to results 100–250 ms in the home folder (217,000 names) and on C: (560,000 names).
 
+### Next (0.2.1)
+- **Git**: the project is on GitHub (PenguinTech-official/Facet-version-control), branch main.
+- **Vexa progress redesign** (option B): a pill with a progress ring in the status bar opens a downloads-style
+  list (coloured tile per job, bar, speed, time left, pause or cancel; Pause all, Clear finished). It opens by itself
+  for a new or failed job and closes on a click outside or Esc. Replaces the 0.2.0 panel above the status bar.
+
 ### Version 0.2.0 ✅ (13 Dec 2026)
 Each step was shown as a mockup first and built after the user picked an option.
 1. **Vexa interface**: a progress panel above the status bar (option A) for copy, move, Recycle Bin and archive jobs
