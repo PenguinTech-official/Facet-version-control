@@ -7,6 +7,7 @@ import { AppIcon } from '../components/AppIcon'
 import { Select } from '../components/Select'
 import { UpdateSettings } from '../components/UpdatePrompt'
 import { useStore } from '../store'
+import { torLabel, useTorStatus } from '../apps/browser/useTor'
 
 const ACCENTS = ['#7C6BFF', '#22D3EE', '#0EA5E9', '#A855F7', '#10B981', '#F59E0B', '#F43F5E']
 
@@ -240,6 +241,8 @@ function BrowserSettings() {
         </Row>
       </section>
 
+      <ProxySettings />
+
       <section>
         <h2>Privacy</h2>
         <Row label="Block ads and trackers" hint="Uses EasyList, EasyPrivacy, uBlock Origin and other public filter lists, refreshed every few days.">
@@ -288,5 +291,138 @@ function BrowserSettings() {
         </Row>
       </section>
     </>
+  )
+}
+
+const SITE = /^(\*\.)?[a-z0-9-]+(\.[a-z0-9-]+)*$|^\*$/i
+
+/** Auralis' proxy: Windows' setting, none, or a manual HTTP / HTTPS / SOCKS5 proxy with per-site rules. */
+function ProxySettings() {
+  const settings = useStore((s) => s.settings)
+  const update = useStore((s) => s.updateSettings)
+  const [sites, setSites] = useState(settings.proxySites.join('\n'))
+  const [bad, setBad] = useState<string[]>([])
+  const [probe, setProbe] = useState('https://example.com')
+  const [route, setRoute] = useState('')
+  const manual = settings.proxyMode === 'manual'
+
+  const saveSites = (text: string): void => {
+    const lines = text.split(/[\n,]+/).map((l) => l.trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, '')).filter(Boolean)
+    setBad(lines.filter((l) => !SITE.test(l)))
+    update({ proxySites: lines.filter((l) => SITE.test(l)) })
+  }
+
+  const check = async (): Promise<void> => {
+    const url = /^https?:\/\//i.test(probe) ? probe : `https://${probe}`
+    const r = await window.facet.browser.proxyCheck(url)
+    setRoute(r ? (r === 'DIRECT' ? 'Direct (no proxy)' : r.replace(/;\s*$/, '')) : "That isn't a web address.")
+  }
+
+  return (
+    <section>
+      <h2>Connection</h2>
+      <Row label="Private tabs use Tor" hint="Private tabs connect through the Tor network: sites can't see your address and your network can't see which sites you visit. Pages load slower; normal tabs aren't affected. This hides your address, but Auralis isn't Tor Browser: for the strongest anonymity use Tor Browser.">
+        <Toggle label="Private tabs use Tor" value={settings.privateTor} onChange={(v) => update({ privateTor: v })} />
+      </Row>
+      {settings.privateTor && <TorRow />}
+      <Row label="Proxy" hint="Windows' setting is what other browsers use. A SOCKS proxy (such as an SSH tunnel) also sends the site names through it.">
+        <Select
+          aria-label="Proxy"
+          value={settings.proxyMode}
+          onChange={(v) => update({ proxyMode: v })}
+          options={[
+            { value: 'system', label: "Windows' setting" },
+            { value: 'direct', label: 'No proxy' },
+            { value: 'manual', label: 'Manual' }
+          ]}
+        />
+      </Row>
+      {manual && (
+        <>
+          <Row label="Proxy server">
+            <div className="proxy-server">
+              <Select
+                aria-label="Proxy type"
+                value={settings.proxyScheme}
+                onChange={(v) => update({ proxyScheme: v })}
+                options={[
+                  { value: 'socks5', label: 'SOCKS5' },
+                  { value: 'http', label: 'HTTP' },
+                  { value: 'https', label: 'HTTPS' }
+                ]}
+              />
+              <input className="text-input" defaultValue={settings.proxyHost} placeholder="127.0.0.1" spellCheck={false} aria-label="Proxy host" onBlur={(e) => update({ proxyHost: e.target.value.trim() })} />
+              <input className="number-input" type="number" min={1} max={65535} defaultValue={settings.proxyPort} aria-label="Proxy port" onBlur={(e) => update({ proxyPort: Number(e.target.value) || settings.proxyPort })} />
+            </div>
+          </Row>
+          <Row label="Sites" hint="One per line: example.com (with its subdomains), *.example.com, or * for all. Local addresses always go direct.">
+            <div className="proxy-sites">
+              <Select
+                aria-label="Which sites use the proxy"
+                value={settings.proxyDefault}
+                onChange={(v) => update({ proxyDefault: v })}
+                options={[
+                  { value: 'proxy', label: 'All sites use it, except' },
+                  { value: 'direct', label: 'Only these sites use it' }
+                ]}
+              />
+              <textarea
+                className="proxy-sites-list"
+                value={sites}
+                rows={4}
+                spellCheck={false}
+                placeholder={settings.proxyDefault === 'proxy' ? 'bank.example\n*.intranet.example' : 'example.org\n*.example.net'}
+                aria-label={settings.proxyDefault === 'proxy' ? 'Sites that skip the proxy' : 'Sites that use the proxy'}
+                onChange={(e) => setSites(e.target.value)}
+                onBlur={(e) => saveSites(e.target.value)}
+              />
+              {bad.length > 0 && <div className="setting-hint error">Left out (not a site name): {bad.join(', ')}</div>}
+            </div>
+          </Row>
+          {!settings.proxyHost && <p className="setting-hint error section-note">Enter the proxy's address: until then Auralis uses Windows' setting.</p>}
+        </>
+      )}
+      <Row label="Check a site" hint="Shows how Auralis would reach it now.">
+        <div className="proxy-server">
+          <input className="text-input" value={probe} onChange={(e) => (setProbe(e.target.value), setRoute(''))} onKeyDown={(e) => e.key === 'Enter' && void check()} spellCheck={false} aria-label="Address to check" />
+          <button className="btn" onClick={() => void check()}>
+            Check
+          </button>
+        </div>
+      </Row>
+      {route && (
+        <p className="setting-hint section-note" role="status">
+          {probe.replace(/^https?:\/\//, '')} → {route}
+        </p>
+      )}
+    </section>
+  )
+}
+
+/** Tor's live status, and a button for new circuits (new exit addresses). */
+function TorRow() {
+  const tor = useTorStatus()
+  const [busy, setBusy] = useState(false)
+  return (
+    <Row label="Tor" hint={torLabel(tor)}>
+      <div className="proxy-server">
+        <span className={`tor-badge ${tor.state}`} role="status">
+          <span className="tor-dot" />
+          {tor.state === 'ready' ? 'Connected' : tor.state === 'starting' ? `${tor.progress}%` : tor.state === 'error' ? 'Not working' : 'Off'}
+        </span>
+        <button
+          className="btn"
+          disabled={busy}
+          title="Restarts Tor: private tabs get new circuits and new addresses"
+          onClick={async () => {
+            setBusy(true)
+            await window.facet.browser.torNewCircuits()
+            setBusy(false)
+          }}
+        >
+          {tor.state === 'error' ? 'Try again' : 'New circuits'}
+        </button>
+      </div>
+    </Row>
   )
 }

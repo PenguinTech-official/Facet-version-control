@@ -20,6 +20,14 @@ export function isSearchEngineId(v: unknown): v is SearchEngineId {
   return typeof v === 'string' && v in SEARCH_ENGINES
 }
 
+/** The bundled Tor that private tabs can use. */
+export interface TorStatus {
+  state: 'off' | 'starting' | 'ready' | 'error'
+  /** Bootstrap progress, 0-100. */
+  progress: number
+  message?: string
+}
+
 export interface HistoryEntry {
   url: string
   title: string
@@ -104,6 +112,13 @@ export const BROWSER_IPC = {
   /** The saved session, handed out once per start (to the first window). */
   sessionTake: 'browser:session-take',
   sessionSave: 'browser:session-save',
+  /** How a web address would be reached with the current proxy setting (e.g. "SOCKS5 127.0.0.1:9050" or "DIRECT"). */
+  proxyCheck: 'browser:proxy-check',
+  torStatus: 'browser:tor-status',
+  torChanged: 'browser:tor-changed',
+  torNewCircuits: 'browser:tor-new-circuits',
+  /** How a private tab would reach a web address (private tabs may use Tor). */
+  proxyCheckPrivate: 'browser:proxy-check-private',
   // main -> renderer
   bookmarksChanged: 'browser:bookmarks-changed',
   downloadUpdated: 'browser:download-updated',

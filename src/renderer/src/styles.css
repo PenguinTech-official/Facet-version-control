@@ -6416,3 +6416,82 @@ button.status-item:hover,
     animation: none;
   }
 }
+
+.proxy-server {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.proxy-server .text-input {
+  width: 200px;
+}
+
+.proxy-sites {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  width: 300px;
+}
+
+.proxy-sites-list {
+  min-height: 84px;
+  padding: 6px 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: var(--bg-raised);
+  color: var(--text);
+  font: 12.5px/1.5 var(--mono);
+  resize: vertical;
+  outline: none;
+}
+
+.proxy-sites-list:focus {
+  border-color: var(--accent);
+}
+
+/* Tor status (private tabs' address bar, Settings) */
+.tor-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  height: 20px;
+  padding: 0 8px;
+  border-radius: 10px;
+  background: rgba(168, 85, 247, 0.14);
+  color: #c084fc;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.tor-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.tor-badge.starting .tor-dot {
+  animation: tor-pulse 1.2s ease-in-out infinite;
+}
+
+.tor-badge.error,
+.tor-badge.off {
+  background: rgba(239, 68, 68, 0.14);
+  color: #f87171;
+}
+
+@keyframes tor-pulse {
+  50% {
+    opacity: 0.3;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tor-badge.starting .tor-dot {
+    animation: none;
+  }
+}

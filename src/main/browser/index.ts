@@ -16,6 +16,9 @@ import { attachSession, forgetCount, resetCount, setAdblockEnabled, adblockReady
 import { attachDownloads, downloadAction, listDownloads } from './downloads'
 import { addVisit, clearHistory, listBookmarks, listHistory, loadLibrary, removeHistory, suggest, toggleBookmark, topSites } from './library'
 import { saveSession, takeSession } from './session'
+import { applyProxy, proxyChanged } from './proxy'
+import { restartTor, startTor, stopTor, torStatus } from './tor'
+import type { Settings } from '@shared/types'
 
 let normal: Session
 let incognito: Session
@@ -107,6 +110,34 @@ function setupSession(ses: Session, isPrivate: boolean): void {
   })
 }
 
+let networkQueue = Promise.resolve()
+
+/** Proxy settings for both sessions; with Tor on, private tabs use only Tor (never the manual proxy or a direct route). */
+function applyNetwork(s: Settings): Promise<void> {
+  networkQueue = networkQueue
+    .then(async () => {
+      if (s.privateTor) {
+        await useTor(await startTor()) // first, so private tabs never take another road meanwhile
+        await applyProxy([normal], s)
+      } else {
+        stopTor()
+        await applyProxy([normal, incognito], s)
+      }
+      for (const wc of webContents.getAllWebContents()) if (wc.session === incognito) wc.setWebRTCIPHandlingPolicy(webRtcPolicy(wc))
+    })
+    .catch((e) => console.error('[network]', e))
+  return networkQueue
+}
+
+async function useTor(port: number): Promise<void> {
+  await incognito.setProxy({ mode: 'fixed_servers', proxyRules: `socks5://127.0.0.1:${port}`, proxyBypassRules: '<-loopback>' })
+  await incognito.closeAllConnections()
+}
+
+/** WebRTC never leaks local addresses; in private tabs over Tor it may only use the proxy (no direct UDP). */
+const webRtcPolicy = (wc: WebContents) =>
+  wc.session === incognito && getSettings().privateTor ? 'disable_non_proxied_udp' : 'default_public_interface_only'
+
 function applySecureDns(on: boolean): void {
   app.configureHostResolver({
     secureDnsMode: on ? 'automatic' : 'off',
@@ -180,7 +211,7 @@ function contextMenu(wc: WebContents, p: Electron.ContextMenuParams): void {
 
 /** Every page in a browser session (tabs and the popups they open) gets the same hardening and behaviour. */
 function setupPage(wc: WebContents): void {
-  wc.setWebRTCIPHandlingPolicy('default_public_interface_only') // don't leak local IPs over WebRTC
+  wc.setWebRTCIPHandlingPolicy(webRtcPolicy(wc))
 
   wc.setWindowOpenHandler(({ url, disposition }) => {
     // Real popups (sign-in windows and the like) need window.opener, so they stay popups.
@@ -233,9 +264,11 @@ export function setupBrowser(): void {
   setupSession(normal, false)
   setupSession(incognito, true)
   applySecureDns(getSettings().secureDns)
+  void applyNetwork(getSettings())
 
   onSettingsChange((next, prev) => {
     if (next.secureDns !== prev.secureDns) applySecureDns(next.secureDns)
+    if (proxyChanged(next, prev) || next.privateTor !== prev.privateTor) void applyNetwork(next)
     if (next.adblock !== prev.adblock) setAdblockEnabled(next.adblock)
   })
 
@@ -303,6 +336,19 @@ function registerIpc(): void {
   ipcMain.handle(BROWSER_IPC.historyClear, () => clearHistory())
   ipcMain.handle(BROWSER_IPC.sessionTake, () => (getSettings().browserRestore ? takeSession() : null))
   ipcMain.on(BROWSER_IPC.sessionSave, (_e, s: unknown) => saveSession(s))
+  ipcMain.handle(BROWSER_IPC.proxyCheck, async (_e, url: unknown) => {
+    if (typeof url !== 'string' || !/^https?:\/\/[^\s]{1,2000}$/i.test(url)) return ''
+    return normal.resolveProxy(url)
+  })
+  ipcMain.handle(BROWSER_IPC.proxyCheckPrivate, async (_e, url: unknown) => {
+    if (typeof url !== 'string' || !/^https?:\/\/[^\s]{1,2000}$/i.test(url)) return ''
+    return incognito.resolveProxy(url)
+  })
+  ipcMain.handle(BROWSER_IPC.torStatus, () => torStatus())
+  ipcMain.handle(BROWSER_IPC.torNewCircuits, async () => {
+    if (!getSettings().privateTor) return
+    await useTor(await restartTor())
+  })
   ipcMain.handle(BROWSER_IPC.downloads, () => listDownloads())
   ipcMain.on(BROWSER_IPC.downloadAction, (_e, id, action: DownloadAction) => downloadAction(id, action))
   ipcMain.on(BROWSER_IPC.answerPermission, (_e, id: unknown, allowed: unknown) => {

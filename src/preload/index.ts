@@ -21,7 +21,7 @@ import {
   type OpenTabRequest,
   type PermissionRequest,
   type Suggestion,
-  type SavedSession
+  type SavedSession, type TorStatus
 } from '@shared/browser'
 
 /** Subscribes to a main-process event; returns an unsubscribe function. */
@@ -266,6 +266,11 @@ const api = {
     clearHistory: (): Promise<void> => ipcRenderer.invoke(BROWSER_IPC.historyClear),
     takeSession: (): Promise<SavedSession | null> => ipcRenderer.invoke(BROWSER_IPC.sessionTake),
     saveSession: (s: SavedSession): void => ipcRenderer.send(BROWSER_IPC.sessionSave, s),
+    proxyCheck: (url: string): Promise<string> => ipcRenderer.invoke(BROWSER_IPC.proxyCheck, url),
+    proxyCheckPrivate: (url: string): Promise<string> => ipcRenderer.invoke(BROWSER_IPC.proxyCheckPrivate, url),
+    torStatus: (): Promise<TorStatus> => ipcRenderer.invoke(BROWSER_IPC.torStatus),
+    torNewCircuits: (): Promise<void> => ipcRenderer.invoke(BROWSER_IPC.torNewCircuits),
+    onTorStatus: (cb: (s: TorStatus) => void) => on(BROWSER_IPC.torChanged, cb),
     downloads: (): Promise<DownloadItem[]> => ipcRenderer.invoke(BROWSER_IPC.downloads),
     downloadAction: (id: string, action: DownloadAction): void => ipcRenderer.send(BROWSER_IPC.downloadAction, id, action),
     onDownloadUpdated: (cb: (d: DownloadItem | (Omit<DownloadItem, 'state'> & { state: 'removed' })) => void) =>

@@ -1,3 +1,4 @@
+import { SITE_PATTERN } from './browser/sitePattern'
 import { app } from 'electron'
 import { existsSync, mkdirSync, readFileSync, renameSync, watch, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
@@ -34,7 +35,7 @@ function sanitize(input: unknown, base: Settings): Settings {
   if (v.theme === 'dark' || v.theme === 'light' || v.theme === 'system') out.theme = v.theme
   if (typeof v.accent === 'string' && HEX.test(v.accent)) out.accent = v.accent
   if (isSearchEngineId(v.searchEngine)) out.searchEngine = v.searchEngine
-  for (const key of ['reduceMotion', 'adblock', 'stripTracking', 'gpc', 'secureDns', 'browserRestore', 'browserRailCollapsed', 'playerResume', 'playerAutoSubtitles', 'filesShowHidden', 'editorWordWrap', 'editorMinimap', 'editorAutoSave'] as const) {
+  for (const key of ['reduceMotion', 'adblock', 'stripTracking', 'gpc', 'secureDns', 'browserRestore', 'browserRailCollapsed', 'privateTor', 'playerResume', 'playerAutoSubtitles', 'filesShowHidden', 'editorWordWrap', 'editorMinimap', 'editorAutoSave'] as const) {
     if (typeof v[key] === 'boolean') out[key] = v[key] as boolean
   }
   if (Array.isArray(v.adblockAllow)) {
@@ -42,6 +43,15 @@ function sanitize(input: unknown, base: Settings): Settings {
   }
   const sleep = num(v.sleepTabsMin, 0, 1440)
   if (sleep !== undefined) out.sleepTabsMin = Math.round(sleep)
+  if (v.proxyMode === 'system' || v.proxyMode === 'direct' || v.proxyMode === 'manual') out.proxyMode = v.proxyMode
+  if (v.proxyScheme === 'http' || v.proxyScheme === 'https' || v.proxyScheme === 'socks5') out.proxyScheme = v.proxyScheme
+  if (typeof v.proxyHost === 'string' && /^[a-z0-9.-]{0,253}$|^\[[0-9a-f:]{2,45}\]$/i.test(v.proxyHost.trim())) out.proxyHost = v.proxyHost.trim()
+  const proxyPort = num(v.proxyPort, 1, 65535)
+  if (proxyPort !== undefined) out.proxyPort = Math.round(proxyPort)
+  if (v.proxyDefault === 'proxy' || v.proxyDefault === 'direct') out.proxyDefault = v.proxyDefault
+  if (Array.isArray(v.proxySites)) {
+    out.proxySites = [...new Set(v.proxySites.filter((p): p is string => typeof p === 'string').map((p) => p.trim().toLowerCase()).filter((p) => SITE_PATTERN.test(p)))].slice(0, 500)
+  }
   const volume = num(v.playerVolume, 0, 1)
   if (volume !== undefined) out.playerVolume = volume
   if (v.filesView === 'list' || v.filesView === 'grid') out.filesView = v.filesView

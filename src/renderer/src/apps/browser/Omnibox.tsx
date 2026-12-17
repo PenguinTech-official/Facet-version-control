@@ -1,6 +1,10 @@
 import { forwardRef, useEffect, useRef, useState } from 'react'
 import { Bookmark as BookmarkIcon, Clock, Globe, Lock, Search, Star, TriangleAlert, VenetianMask } from 'lucide-react'
 import { SEARCH_ENGINES, toUrl, type SearchEngineId, type Suggestion } from '@shared/browser'
+import { useStore } from '../../store'
+import { TorBadge } from './TorBadge'
+
+const useTorOn = (): boolean => useStore((s) => s.settings.privateTor)
 
 interface Props {
   url: string
@@ -84,6 +88,7 @@ export const Omnibox = forwardRef<HTMLInputElement, Props>(function Omnibox(prop
 
   const secure = url.startsWith('https://')
   const insecure = url.startsWith('http://')
+  const torOn = useTorOn()
   const StateIcon = isPrivate ? VenetianMask : secure ? Lock : insecure ? TriangleAlert : Search
 
   return (
@@ -91,6 +96,7 @@ export const Omnibox = forwardRef<HTMLInputElement, Props>(function Omnibox(prop
       <span className={`omnibox-state${insecure ? ' warn' : ''}`} title={isPrivate ? 'Private tab' : secure ? 'Secure connection' : insecure ? 'Not secure' : ''}>
         <StateIcon size={14} />
       </span>
+      {isPrivate && torOn && <TorBadge />}
       <input
         ref={ref}
         value={text}

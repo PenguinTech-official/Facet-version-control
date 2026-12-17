@@ -281,7 +281,24 @@ scripts             Icon rendering, installer script generator, VMP-signing hook
 - **Global Privacy Control** and Do Not Track, **secure DNS**, WebRTC IP-leak protection, a plain Chrome user agent.
 - Camera, microphone, location and notifications always ask first.
 
+## Auralis connection: proxy and Tor
+
+- **Proxy** (Settings → Connection): Windows' setting (default), none, or manual HTTP, HTTPS or SOCKS5 with
+  **per-site rules**: either every site uses the proxy except a list, or only the listed sites do. Patterns:
+  `example.com` (with subdomains), `*.example.com`, `*`. Local addresses always go direct. **Check a site** shows
+  which road an address takes.
+- **Private tabs use Tor**: Auralis starts the bundled `tor.exe` (Tor's official Expert Bundle) and private tabs go
+  only through it. A **Tor** badge in a private tab's address bar shows connecting progress. While Tor is
+  connecting or down, private pages fail to load rather than going around it; WebRTC in private tabs may only use
+  the proxy. **New circuits** restarts Tor for new exit addresses. This hides your address but isn't Tor Browser's
+  anti-fingerprinting.
+- `npm run dist` / `pack` / `release` run `scripts/fetch-tor.mjs`, which downloads the pinned Tor release into
+  `vendor/tor` (not in git) and checks its SHA-256. To update Tor, change VERSION and SHA256 there after checking
+  the signature of that release's `sha256sums-signed-build.txt`. In development run `node scripts/fetch-tor.mjs`
+  once.
+
 ## Licenses
 
-FFmpeg is included under the GPL v3 (see `build\license.txt`, shown by the installer). 7-Zip (7z-wasm) is LGPL 2.1
+Tor (tor.exe) is included under its BSD-style license, with OpenSSL, libevent and zlib (licenses in
+`resources	ordocs`). FFmpeg is included under the GPL v3 (see `build\license.txt`, shown by the installer). 7-Zip (7z-wasm) is LGPL 2.1
 with the unRAR restriction. Monaco, xterm.js, node-pty and marked are MIT; DOMPurify is MPL-2.0/Apache-2.0.

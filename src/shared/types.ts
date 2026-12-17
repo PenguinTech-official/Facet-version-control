@@ -83,6 +83,17 @@ export interface Settings {
   browserRestore: boolean
   /** The tab rail shows icons only. */
   browserRailCollapsed: boolean
+  /** Private tabs go through Tor (the bundled tor.exe). */
+  privateTor: boolean
+  /** Proxy: Windows' setting, none, or the one below. */
+  proxyMode: 'system' | 'direct' | 'manual'
+  proxyScheme: 'http' | 'https' | 'socks5'
+  proxyHost: string
+  proxyPort: number
+  /** Every site uses the proxy except proxySites, or only proxySites do. */
+  proxyDefault: 'proxy' | 'direct'
+  /** Site patterns: example.com (and its subdomains), *.example.com, or *. */
+  proxySites: string[]
 
   // ----- Player -----
   /** Continue videos where you left off. */
@@ -120,6 +131,13 @@ export const DEFAULT_SETTINGS: Settings = {
   sleepTabsMin: 15,
   browserRestore: true,
   browserRailCollapsed: false,
+  privateTor: false,
+  proxyMode: 'system',
+  proxyScheme: 'socks5',
+  proxyHost: '127.0.0.1',
+  proxyPort: 1080,
+  proxyDefault: 'proxy',
+  proxySites: [],
   playerResume: true,
   playerVolume: 1,
   playerAutoSubtitles: true,

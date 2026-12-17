@@ -206,7 +206,14 @@ Measured with a 20,200-item folder:
   asleep); every window saves 0.8 s after a change. Setting browserRestore.
 - Known: launching with two links in one command (rare: Windows passes one link per launch) exits before the
   running Auralis gets them; one link per launch works.
-- Next: proxy and Tor for Auralis; Vexa tabs and dual pane; Office/font previews, search filters, content search.
+- Proxy (main/browser/proxy.ts): system / direct / manual; manual is a PAC script generated from checked values
+  (host, port, site patterns), so nothing typed in Settings runs as script. browser:proxy-check for "Check a site".
+- Tor (main/browser/tor.ts): bundled tor.exe 0.4.9.18 from Tor Browser 16.0.4's Expert Bundle (scripts/fetch-tor.mjs,
+  SHA-256 pinned; signature checked when pinned). Private session proxy = socks5 on a port chosen before Tor starts
+  (fail closed); WebRTC disable_non_proxied_udp for private pages; __OwningControllerProcess and will-quit stop it.
+  Tested: check.torproject.org confirms Tor; killing tor.exe gives ERR_PROXY_CONNECTION_FAILED; New circuits gives
+  a new exit address. Not shipped: geoip tables (only for choosing countries) and bridge transports.
+- Next: Vexa tabs and dual pane; Office/font previews, search filters, content search.
 
 ### Version 0.2.0 ✅ (13 Dec 2026)
 Each step was shown as a mockup first and built after the user picked an option.

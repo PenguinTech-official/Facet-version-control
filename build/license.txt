@@ -14,6 +14,8 @@ Third-party software included:
 - 7-Zip 24.09 by Igor Pavlov, compiled to WebAssembly (7z-wasm), GNU LGPL 2.1 with the unRAR restriction:
   the RAR decompression code may not be used to recreate the RAR compression algorithm. Source code is
   available from https://www.7-zip.org and https://github.com/use-strict/7z-wasm.
+- Tor 0.4.9 (Tor Project Expert Bundle), 3-clause BSD license, with OpenSSL (Apache 2.0), libevent (BSD) and zlib
+  (zlib license); the license texts are in resources	ordocs in the install folder.
 - React, Zustand and Lucide icons, MIT/ISC licenses.
 - ImapFlow, Nodemailer and mailparser (Elaris), MIT licenses. DOMPurify, Apache 2.0 / MPL 2.0.
 - node-pty and xterm.js (Devora terminal), MIT licenses.

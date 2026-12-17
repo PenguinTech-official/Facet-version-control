@@ -11,9 +11,9 @@
     "start": "electron-vite preview",
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
     "icons": "electron scripts/make-icons.cjs",
-    "dist": "npm run build && node scripts/make-installer-nsh.mjs && electron-builder --win",
-    "pack": "npm run build && electron-builder --win --dir",
-    "release": "npm run build && node scripts/make-installer-nsh.mjs && electron-builder --win --publish always"
+    "dist": "npm run build && node scripts/fetch-tor.mjs && node scripts/make-installer-nsh.mjs && electron-builder --win",
+    "pack": "npm run build && node scripts/fetch-tor.mjs && electron-builder --win --dir",
+    "release": "npm run build && node scripts/fetch-tor.mjs && node scripts/make-installer-nsh.mjs && electron-builder --win --publish always"
   },
   "dependencies": {
     "@ffprobe-installer/ffprobe": "^2.1.2",
@@ -81,6 +81,11 @@
           "*.ico",
           "*.png"
         ]
+      },
+      {
+        "from": "vendor/tor",
+        "to": "tor",
+        "filter": ["tor.exe", "docs/*.txt"]
       }
     ],
     "afterPack": "scripts/vmp-sign.cjs",
