@@ -3,7 +3,6 @@ import {
   ArrowLeft,
   ChevronLeft,
   ChevronRight,
-  FolderOpen,
   ImageOff,
   Maximize2,
   Minus,
@@ -41,7 +40,6 @@ interface Props {
   onIndex(i: number): void
   onClose(): void
   onOpenDefault(e: FileEntry): void
-  onShowInExplorer?(e: FileEntry): void
   /** Moves the image to the Recycle Bin (not inside archives). */
   onDelete?(e: FileEntry): void
   /** Inside Vexa: opens the image in Lumora, the image viewer app. */
@@ -59,7 +57,7 @@ interface View {
 }
 const FIT: View = { zoom: null, x: 0, y: 0, rotate: 0 }
 
-export function ImageViewer({ images, index, resolve, inArchive, onIndex, onClose, onOpenDefault, onShowInExplorer, onDelete, onPopOut, standalone }: Props) {
+export function ImageViewer({ images, index, resolve, inArchive, onIndex, onClose, onOpenDefault, onDelete, onPopOut, standalone }: Props) {
   const entry = images[index]
   const rootRef = useRef<HTMLDivElement>(null)
   const stageRef = useRef<HTMLDivElement>(null)
@@ -309,11 +307,6 @@ export function ImageViewer({ images, index, resolve, inArchive, onIndex, onClos
         >
           <SquareArrowOutUpRight size={16} />
         </button>
-        {onShowInExplorer && (
-          <button className="icon-btn" onClick={() => onShowInExplorer(entry)} aria-label="Show in Windows Explorer" title="Show in Windows Explorer">
-            <FolderOpen size={16} />
-          </button>
-        )}
         {onDelete && (
           <button className="icon-btn" onClick={() => onDelete(entry)} aria-label="Move to Recycle Bin (Delete)" title="Move to Recycle Bin (Delete)">
             <Trash2 size={16} />

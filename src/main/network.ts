@@ -57,6 +57,40 @@ export async function mappedDrives(): Promise<NetDrive[]> {
   return drives
 }
 
+/** net use is slow (a process, then each drive's size): its last answer, under 30 s old, comes back at once. */
+let driveCache: { at: number; list: NetDrive[] } | null = null
+let driveLoad: Promise<NetDrive[]> | null = null
+
+function loadDrives(): Promise<NetDrive[]> {
+  driveLoad ??= mappedDrives()
+    .then((list) => {
+      driveCache = { at: Date.now(), list }
+      return list
+    })
+    .finally(() => (driveLoad = null))
+  return driveLoad
+}
+
+/**
+ * Mapped drives from the cache (refreshed behind when older than 30 s). The first time, waits at most
+ * waitMs and then answers without them rather than hold up the window.
+ */
+export async function mappedDrivesFast(waitMs = Infinity): Promise<NetDrive[]> {
+  if (driveCache) {
+    if (Date.now() - driveCache.at > 30_000) void loadDrives().catch(() => undefined)
+    return driveCache.list
+  }
+  const load = loadDrives().catch(() => [] as NetDrive[])
+  return waitMs === Infinity ? load : Promise.race([load, new Promise<NetDrive[]>((r) => setTimeout(() => r([]), waitMs))])
+}
+
+/** Is p on another computer: a \\server path, or a mapped drive letter (as last seen)? */
+export function isNetworkPath(p: string): boolean {
+  if (splitUnc(p)) return true
+  const letter = /^([a-z]:)/i.exec(p)?.[1]?.toUpperCase()
+  return !!letter && !!driveCache?.list.some((d) => d.letter === letter)
+}
+
 /** Drive letters that aren't used (Z: first, like Windows). */
 export function freeLetters(): string[] {
   const out: string[] = []
@@ -75,6 +109,7 @@ async function mapDrive(letter: string, remote: string, opts: MapOptions): Promi
   if (opts.user) args.push(opts.password ?? '', `/user:${opts.user}`)
   args.push(`/persistent:${opts.persistent ? 'yes' : 'no'}`)
   const r = await run('net.exe', args, 60000)
+  driveCache = null
   if (r.code !== 0) return { ok: false, error: netError(r.err || r.out, "Couldn't connect to that folder.") }
   await remember({ name: unc.server.toUpperCase(), path: `\\\\${unc.server}`, source: 'saved' })
   return { ok: true, paths: [`${letter.toUpperCase()}\\`] }
@@ -83,6 +118,7 @@ async function mapDrive(letter: string, remote: string, opts: MapOptions): Promi
 async function disconnect(letter: string): Promise<OpResult> {
   if (!/^[A-Z]:$/i.test(letter)) return { ok: false, error: 'Invalid drive.' }
   const r = await run('net.exe', ['use', letter.toUpperCase(), '/delete', '/y'])
+  driveCache = null
   return r.code === 0 ? { ok: true } : { ok: false, error: netError(r.err || r.out, "Couldn't disconnect the drive.") }
 }
 
@@ -203,7 +239,10 @@ function discover(sender: WebContents): void {
 
 async function info(search: boolean, sender?: WebContents): Promise<NetworkInfo> {
   if (search && sender) discover(sender)
-  const [drives, mine, shortcuts] = await Promise.all([mappedDrives(), loadSaved(), explorerShortcuts()])
+  // From the cache when there is one; a fresh answer is sent with onChanged once it comes.
+  const stale = !!driveCache && Date.now() - driveCache.at > 30_000
+  const [drives, mine, shortcuts] = await Promise.all([mappedDrivesFast(), loadSaved(), explorerShortcuts()])
+  if (stale && sender) void loadDrives().then(async () => !sender.isDestroyed() && sender.send(NET_IPC.changed, await info(false)), () => undefined)
   const all = [...found, ...mine, ...shortcuts]
   const seen = new Set<string>()
   const computers: NetPlace[] = []

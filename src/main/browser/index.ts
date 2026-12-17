@@ -10,20 +10,29 @@ import {
   type Session,
   type WebContents
 } from 'electron'
-import { BROWSER_IPC, PARTITION, type DownloadAction, type OpenTabRequest, type PermissionRequest, SEARCH_ENGINES } from '@shared/browser'
+import { BROWSER_IPC, PARTITION, isRoute, type Route, type DownloadAction, type OpenTabRequest, type PermissionRequest, SEARCH_ENGINES } from '@shared/browser'
 import { getSettings, onSettingsChange } from '../settings'
 import { attachSession, forgetCount, resetCount, setAdblockEnabled, adblockReady } from './adblock'
 import { attachDownloads, downloadAction, listDownloads } from './downloads'
 import { addVisit, clearHistory, listBookmarks, listHistory, loadLibrary, removeHistory, suggest, toggleBookmark, topSites } from './library'
 import { saveSession, takeSession } from './session'
-import { applyProxy, proxyChanged } from './proxy'
+import { applyProxy, proxyChanged, proxyLine } from './proxy'
 import { restartTor, startTor, stopTor, torStatus } from './tor'
 import type { Settings } from '@shared/types'
 
 let normal: Session
 let incognito: Session
+/** Windows set to their own connection: straight out, through the proxy, through Tor. */
+let direct: Session
+let viaProxy: Session
+let viaTor: Session
 
-const isBrowserSession = (ses: Session): boolean => ses === normal || ses === incognito
+const sessionFor = (r: Route): Session => ({ normal, private: incognito, direct, proxy: viaProxy, tor: viaTor })[r]
+const isBrowserSession = (ses: Session): boolean => [normal, incognito, direct, viaProxy, viaTor].includes(ses)
+/** Sessions that keep nothing: private tabs and Tor windows. */
+const isEphemeral = (ses: Session): boolean => ses === incognito || ses === viaTor
+/** Somewhere a Tor window is open: Tor must keep running even with "Tor for private tabs" off. */
+const torWindowsOpen = (): boolean => webContents.getAllWebContents().some((w) => !w.isDestroyed() && w.session === viaTor)
 
 /** Shortcuts that must work even while a web page has keyboard focus. */
 function isAppShortcut(input: Electron.Input): boolean {
@@ -33,7 +42,9 @@ function isAppShortcut(input: Electron.Input): boolean {
   if (k === 'f5' || k === 'f12' || k === 'f6') return true
   if (input.alt && !ctrl && (k === 'arrowleft' || k === 'arrowright' || k === 'home')) return true
   if (!ctrl) return false
-  return ['t', 'w', 'k', 'tab', 'l', 'f', 'r', 'd', 'n', ',', '=', '+', '-', '0', 'p', 'i', 'j'].includes(k) || /^[1-9]$/.test(k)
+  // History (Ctrl+H), bookmarks (Ctrl+Shift+O), tab names (Ctrl+Shift+B); Ctrl+B alone stays the page's (bold).
+  if (input.shift && (k === 'o' || k === 'b')) return true
+  return ['t', 'w', 'k', 'tab', 'l', 'f', 'r', 'd', 'n', 'h', ',', '=', '+', '-', '0', 'p', 'i', 'j'].includes(k) || /^[1-9]$/.test(k)
 }
 
 /**
@@ -115,31 +126,43 @@ function setupSession(ses: Session, isPrivate: boolean): void {
 
 let networkQueue = Promise.resolve()
 
-/** Proxy settings for both sessions; with Tor on, private tabs use only Tor (never the manual proxy or a direct route). */
+/** Until Tor is up, Tor's session points at a closed port: pages fail rather than go out directly. */
+const NOWHERE = { mode: 'fixed_servers' as const, proxyRules: 'socks5://127.0.0.1:9', proxyBypassRules: '<-loopback>' }
+
+/**
+ * Routes for every session. Private tabs use only Tor when Settings say so (never the manual proxy or a direct
+ * route); windows set to a connection use theirs whatever Settings say.
+ */
 function applyNetwork(s: Settings): Promise<void> {
   networkQueue = networkQueue
     .then(async () => {
-      if (s.privateTor) {
-        await useTor(await startTor()) // first, so private tabs never take another road meanwhile
-        await applyProxy([normal], s)
-      } else {
-        stopTor()
-        await applyProxy([normal, incognito], s)
-      }
-      for (const wc of webContents.getAllWebContents()) if (wc.session === incognito) wc.setWebRTCIPHandlingPolicy(webRtcPolicy(wc))
+      const tor = s.privateTor || torWindowsOpen()
+      if (tor) await useTor(await startTor()) // first, so Tor's pages never take another road meanwhile
+      else stopTor()
+      await applyProxy(s.privateTor ? [normal] : [normal, incognito], s)
+      await direct.setProxy({ mode: 'direct' })
+      // "Through the proxy": the proxy from Settings for every site, whatever its per-site rules say.
+      const line = proxyLine(s)
+      await viaProxy.setProxy(line ? { mode: 'fixed_servers', proxyRules: `${line.startsWith('SOCKS5') ? 'socks5' : line.startsWith('HTTPS') ? 'https' : 'http'}://${line.split(' ')[1]}`, proxyBypassRules: '<local>' } : NOWHERE)
+      await Promise.all([direct, viaProxy].map((x) => x.closeAllConnections()))
+      for (const wc of webContents.getAllWebContents()) if (!wc.isDestroyed() && isBrowserSession(wc.session)) wc.setWebRTCIPHandlingPolicy(webRtcPolicy(wc))
     })
     .catch((e) => console.error('[network]', e))
   return networkQueue
 }
 
 async function useTor(port: number): Promise<void> {
-  await incognito.setProxy({ mode: 'fixed_servers', proxyRules: `socks5://127.0.0.1:${port}`, proxyBypassRules: '<-loopback>' })
-  await incognito.closeAllConnections()
+  const rules = { mode: 'fixed_servers' as const, proxyRules: `socks5://127.0.0.1:${port}`, proxyBypassRules: '<-loopback>' }
+  const targets = getSettings().privateTor ? [incognito, viaTor] : [viaTor]
+  for (const ses of targets) {
+    await ses.setProxy(rules)
+    await ses.closeAllConnections()
+  }
 }
 
-/** WebRTC never leaks local addresses; in private tabs over Tor it may only use the proxy (no direct UDP). */
+/** WebRTC never leaks local addresses; through Tor or a proxy it may only use the proxy (no direct UDP). */
 const webRtcPolicy = (wc: WebContents) =>
-  wc.session === incognito && getSettings().privateTor ? 'disable_non_proxied_udp' : 'default_public_interface_only'
+  (wc.session === incognito && getSettings().privateTor) || wc.session === viaTor || wc.session === viaProxy ? 'disable_non_proxied_udp' : 'default_public_interface_only'
 
 function applySecureDns(on: boolean): void {
   app.configureHostResolver({
@@ -163,7 +186,7 @@ function contextMenu(wc: WebContents, p: Electron.ContextMenuParams): void {
   if (p.linkURL) {
     items.push(
       { label: 'Open link in new tab', click: () => sendOpenTab(wc, { url: p.linkURL, private: isPrivate, background: true }) },
-      ...(isPrivate ? [] : [{ label: 'Open link in private tab', click: () => open(p.linkURL, true) }]),
+      ...(isPrivate ? [] : [{ label: 'Open link in private window', click: () => open(p.linkURL, true) }]),
       { label: 'Copy link address', click: () => clipboard.writeText(p.linkURL) },
       { type: 'separator' }
     )
@@ -264,8 +287,15 @@ export function setupBrowser(): void {
   loadLibrary()
   normal = session.fromPartition(PARTITION.normal)
   incognito = session.fromPartition(PARTITION.private)
+  direct = session.fromPartition(PARTITION.direct)
+  viaProxy = session.fromPartition(PARTITION.proxy)
+  viaTor = session.fromPartition(PARTITION.tor)
+  void viaTor.setProxy(NOWHERE)
   setupSession(normal, false)
   setupSession(incognito, true)
+  setupSession(direct, false)
+  setupSession(viaProxy, false)
+  setupSession(viaTor, true)
   applySecureDns(getSettings().secureDns)
   void applyNetwork(getSettings())
 
@@ -287,7 +317,7 @@ export function setupBrowser(): void {
       prefs.allowRunningInsecureContent = false
       prefs.plugins = true // built-in PDF viewer
       const partition = params.partition
-      if (partition !== PARTITION.normal && partition !== PARTITION.private) event.preventDefault()
+      if (!Object.values(PARTITION).includes(partition as (typeof PARTITION)[Route])) event.preventDefault()
       if (params.src && !/^(https?|about|data|file):/i.test(params.src)) event.preventDefault()
     })
 
@@ -297,19 +327,21 @@ export function setupBrowser(): void {
     })
   })
 
-  // Private browsing leaves nothing behind: when the last private page closes, wipe the session.
+  // Private browsing and Tor windows leave nothing behind: when the last such page closes, wipe the session
+  // (and stop Tor if nothing else needs it).
   app.on('web-contents-created', (_e, wc) => {
     setImmediate(() => {
-      if (wc.isDestroyed() || wc.session !== incognito) return
+      if (wc.isDestroyed() || !isEphemeral(wc.session)) return
+      const ses = wc.session
       wc.once('destroyed', () => {
         setTimeout(() => {
-          const left = webContents.getAllWebContents().some((w) => !w.isDestroyed() && w.session === incognito)
-          if (!left) {
-            incognito.clearStorageData()
-            incognito.clearCache()
-            incognito.clearAuthCache()
-            decisions.set(incognito, new Map())
-          }
+          const left = webContents.getAllWebContents().some((w) => !w.isDestroyed() && w.session === ses)
+          if (left) return
+          ses.clearStorageData()
+          ses.clearCache()
+          ses.clearAuthCache()
+          decisions.set(ses, new Map())
+          if (ses === viaTor && !getSettings().privateTor) void applyNetwork(getSettings())
         }, 500)
       })
     })
@@ -329,10 +361,12 @@ function registerIpc(): void {
     for (const w of BrowserWindow.getAllWindows()) w.webContents.send(BROWSER_IPC.bookmarksChanged, list)
     return added
   })
-  ipcMain.handle(BROWSER_IPC.favicon, (_e, url: unknown, isPrivate: unknown) => fetchFavicon(url, isPrivate === true))
+  ipcMain.handle(BROWSER_IPC.favicon, (_e, url: unknown, route: unknown) => fetchFavicon(url, isRoute(route) ? route : 'private'))
+  // A window switched to Tor: start Tor if "Tor for private tabs" hasn't already.
+  ipcMain.handle(BROWSER_IPC.useTor, () => applyNetwork(getSettings()))
   ipcMain.handle(BROWSER_IPC.clearData, async () => {
     clearHistory()
-    await Promise.all([normal.clearStorageData(), normal.clearCache(), normal.clearAuthCache()])
+    await Promise.all([normal, direct, viaProxy].flatMap((x) => [x.clearStorageData(), x.clearCache(), x.clearAuthCache()]))
   })
   ipcMain.handle(BROWSER_IPC.history, (_e, query: unknown, limit: unknown) => listHistory(query, Number(limit) || 300))
   ipcMain.on(BROWSER_IPC.historyRemove, (_e, url: unknown) => removeHistory(url))
@@ -349,7 +383,7 @@ function registerIpc(): void {
   })
   ipcMain.handle(BROWSER_IPC.torStatus, () => torStatus())
   ipcMain.handle(BROWSER_IPC.torNewCircuits, async () => {
-    if (!getSettings().privateTor) return
+    if (!getSettings().privateTor && !torWindowsOpen()) return
     await useTor(await restartTor())
   })
   ipcMain.handle(BROWSER_IPC.downloads, () => listDownloads())
@@ -367,15 +401,19 @@ function registerIpc(): void {
 
 const faviconCache = new Map<string, string | null>()
 
-/** Downloads a site's icon through the browser session and returns it as a data URL, so the UI never contacts sites itself. */
-async function fetchFavicon(url: unknown, isPrivate: boolean): Promise<string | null> {
+/**
+ * Downloads a site's icon through the tab's own session (its road: Tor, the proxy...) and returns it as a data
+ * URL, so the UI never contacts sites itself.
+ */
+async function fetchFavicon(url: unknown, route: Route): Promise<string | null> {
+  const isPrivate = route === 'private' || route === 'tor'
   if (typeof url !== 'string' || !/^https?:\/\//i.test(url)) {
     return typeof url === 'string' && /^data:image\//.test(url) && url.length < 200_000 ? url : null
   }
   if (faviconCache.has(url)) return faviconCache.get(url)!
   let result: string | null = null
   try {
-    const res = await (isPrivate ? incognito : normal).fetch(url, { signal: AbortSignal.timeout(6000) })
+    const res = await sessionFor(route).fetch(url, { signal: AbortSignal.timeout(6000) })
     const type = res.headers.get('content-type') ?? 'image/x-icon'
     if (res.ok && type.startsWith('image/')) {
       const buf = Buffer.from(await res.arrayBuffer())
@@ -384,7 +422,7 @@ async function fetchFavicon(url: unknown, isPrivate: boolean): Promise<string | 
   } catch {
     /* no icon */
   }
-  if (!isPrivate) {
+  if (!isPrivate && route === 'normal') {
     if (faviconCache.size > 500) faviconCache.delete(faviconCache.keys().next().value as string)
     faviconCache.set(url, result)
   }

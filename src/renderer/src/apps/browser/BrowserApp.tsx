@@ -37,7 +37,7 @@ export default function BrowserApp() {
     const key = e.key.toLowerCase()
     if (ctrl && e.shiftKey && key === 't') s.reopenClosed()
     else if (ctrl && !e.shiftKey && key === 't') s.openTab()
-    else if (ctrl && e.shiftKey && key === 'n') s.openTab({ private: true, groupId: undefined })
+    else if (ctrl && e.shiftKey && key === 'n') window.facet.openWindow('private')
     else if (ctrl && key === 'w') s.closeTab(s.activeId)
     else if (ctrl && key === 'tab') s.cycle(e.shiftKey ? -1 : 1)
     else if (ctrl && !e.shiftKey && key >= '1' && key <= '9') s.activateIndex(key === '9' ? -1 : Number(key) - 1)
@@ -53,7 +53,7 @@ export default function BrowserApp() {
     const st = (): ReturnType<typeof useStore.getState> => useStore.getState()
     s.setAppCommands([
       { id: 'new-tab', label: 'New tab', group: 'Tabs', icon: Plus, shortcut: 'Ctrl T', run: () => st().openTab() },
-      { id: 'private-tab', label: 'New private tab', group: 'Tabs', icon: VenetianMask, shortcut: 'Ctrl Shift N', run: () => st().openTab({ private: true, groupId: undefined }) },
+      { id: 'private-window', label: 'New private window', group: 'Tabs', icon: VenetianMask, shortcut: 'Ctrl Shift N', run: () => window.facet.openWindow('private') },
       { id: 'reopen-tab', label: 'Reopen closed tab', group: 'Tabs', icon: RotateCcw, shortcut: 'Ctrl Shift T', run: () => st().reopenClosed() },
       { id: 'close-tab', label: 'Close tab', group: 'Tabs', icon: X, shortcut: 'Ctrl W', run: () => st().closeTab(st().activeId) },
       { id: 'pin-tab', label: 'Pin or unpin this tab', group: 'Tabs', icon: Pin, run: () => st().togglePin(st().activeId) },

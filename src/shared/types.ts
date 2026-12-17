@@ -165,11 +165,14 @@ export const DEFAULT_SETTINGS: Settings = {
   editorShell: ''
 }
 
+/** The Hub's two pages; an Auralis window where every tab is private. */
+export type WindowView = 'flyout' | 'settings' | 'private'
+
 /** What this window is: which app, and any files it was asked to open. */
 export interface LaunchInfo {
   app: AppId
-  /** The Hub has two pages: the launcher flyout and its settings window. */
-  view?: 'flyout' | 'settings'
+  /** The Hub's flyout or settings window, or an Auralis private window. */
+  view?: WindowView
   files: string[]
   platform: NodeJS.Platform
   version: string

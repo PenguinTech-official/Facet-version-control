@@ -51,13 +51,36 @@ export interface FileStat {
 }
 
 /** needsPassword: an archive job failed for lack of (the right) password; unlock it and try again. */
-export type OpResult = { ok: true; paths?: string[] } | { ok: false; error: string; needsPassword?: string }
+export type OpResult = { ok: true; paths?: string[]; note?: string } | { ok: false; error: string; needsPassword?: string }
+
+/** Everything the Properties dialog shows. */
+export interface Properties {
+  path: string
+  name: string
+  isDir: boolean
+  /** A drive's root ("C:\\"): with its free and total space. */
+  drive?: { total: number; free: number; label: string; remote?: string }
+  size: number
+  sizeOnDisk: number
+  files: number
+  folders: number
+  /** The folder walk stopped early (a huge tree): the numbers are at least these. */
+  partial?: boolean
+  created: number
+  modified: number
+  accessed: number
+  readOnly: boolean
+  hidden: boolean
+  /** A shortcut (.lnk): where it points. */
+  target?: string
+}
+
+export type ShellDialog = 'format' | 'properties'
 
 export const FS_IPC = {
   list: 'fs:list',
   places: 'fs:places',
   open: 'fs:open',
-  showInFolder: 'fs:show-in-folder',
   trash: 'fs:trash',
   rename: 'fs:rename',
   mkdir: 'fs:mkdir',
@@ -75,7 +98,13 @@ export const FS_IPC = {
   parent: 'fs:parent',
   exists: 'fs:exists',
   entries: 'fs:entries',
-  openWith: 'fs:open-with'
+  openWith: 'fs:open-with',
+  deleteForever: 'fs:delete-forever',
+  properties: 'fs:properties',
+  setAttributes: 'fs:set-attributes',
+  shortcut: 'fs:shortcut',
+  resolve: 'fs:resolve',
+  shellDialog: 'fs:shell-dialog'
 } as const
 
 const SYSTEM_HIDDEN = new Set(['desktop.ini', 'thumbs.db', '$recycle.bin', 'system volume information', 'pagefile.sys', 'hiberfil.sys', 'swapfile.sys', 'dumpstack.log.tmp', 'ntuser.dat'])

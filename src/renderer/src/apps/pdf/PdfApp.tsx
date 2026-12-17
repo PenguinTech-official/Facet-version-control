@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { FileText, FolderOpen, FilePlus2, Globe, SquareArrowOutUpRight } from 'lucide-react'
+import { FileText, FilePlus2, Globe, SquareArrowOutUpRight } from 'lucide-react'
 import { formatSize } from '@shared/fs'
 import { mediaUrl } from '@shared/media'
 import { APPS } from '@shared/types'
@@ -88,9 +88,6 @@ export default function PdfApp() {
               </button>
               <button className="icon-btn" onClick={() => window.facet.fs.openWith(file.path)} aria-label="Open with another app" title="Open with another app">
                 <SquareArrowOutUpRight size={16} />
-              </button>
-              <button className="icon-btn" onClick={() => window.facet.fs.showInFolder(file.path)} aria-label="Show in Windows Explorer" title="Show in Windows Explorer">
-                <FolderOpen size={16} />
               </button>
             </div>
             {/* The full viewer: toolbar, page list, find (Ctrl+F) and print (Ctrl+P) are Chromium's own. */}

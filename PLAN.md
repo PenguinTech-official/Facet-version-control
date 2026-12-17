@@ -242,6 +242,28 @@ Measured with a 20,200-item folder:
 - Fixed: WhatsApp Web said Auralis needs "Chrome 100+". The user agent still carried the app's name ("Facet
   Auralis/0.2.2"); the cleanup only removed "Facet/x". It now removes anything between the engine and Chrome/.
 - Fixed while testing the Hub: the flyout (no title bar overlay) made the theme's title bar call throw in main.
+- Vexa, Explorer parity (menu option A: actions on top; path bar menu). The right-click menu starts with the icon row
+  (Cut, Copy, Rename, Share, Delete); submenus sit beside their row instead of over it, and left-out items no longer
+  leave stray dividers. Properties (Alt+Enter, Properties.tsx + main/fileProps.ts): size and size on disk, contents,
+  dates, drive space, a shortcut's target, Read-only/Hidden (attrib) and a "Windows properties…" button
+  (main/winshell.ts, SHObjectProperties). Drives: Format… (SHFormatDrive; never the system or network drives).
+  Create shortcut ("X - Shortcut.lnk"). Share = e-mail the files with Elaris (the Windows share sheet needs a real
+  window handle, which a helper process can't give). The path bar's chevrons list subfolders or places; its own
+  right-click menu copies or edits the address. Typed %VAR%, ~ and shell:names (shell:startup…) go to the folder.
+  Drag and drop as in Explorer: same drive moves, other drive copies, Ctrl copies, Shift moves, Alt makes shortcuts;
+  drops onto folders, the sidebar and the other pane. The tab row shows only with 2+ tabs.
+- Vexa deletes: a locked or protected item is skipped (with a note naming it) instead of failing the job or asking
+  for each file, so clearing %temp% works. Shift+Delete now deletes permanently after one confirmation.
+- Vexa speed: places are read once per window, drives are checked and measured in parallel with timeouts, `net use`
+  is cached (30 s, refreshed in the background), and big or network folders list names first.
+- "Open in / Show in Explorer" removed from every app (Vexa, Lumora, Docura, Sonora, Auralis downloads → Vexa).
+- Auralis: the blue loading line is back (it was hidden under the card edge); the collapsed rail has a close badge on
+  each tab; closed tabs (Ctrl+Shift+T) survive restarts (25 kept); private tabs open in their own private window;
+  a connection chip by the shield picks, per window, Settings' road, Direct, the proxy or Tor. Each road is its own
+  session (persist:browser-direct, persist:browser-proxy, facet-tor), so sign-ins aren't shared between them. Text
+  or a link dropped on the tab rail opens in a new tab. Ctrl+H, Ctrl+Shift+O and Ctrl+Shift+B work inside pages.
+- Development: FACET_DEV_APPDATA (unpackaged builds only) moves every Facet folder, so test runs don't touch the
+  real profile or its single-instance lock.
 
 ### Version 0.2.0 ✅ (13 Dec 2026)
 Each step was shown as a mockup first and built after the user picked an option.

@@ -352,14 +352,27 @@ export default function MailApp() {
     },
     [accountId, account?.signatureNew]
   )
+  // Files sent from Vexa's Share menu: a new message with them attached.
+  const openWithFiles = useCallback(
+    (files: string[]) => {
+      const link = files.find((f) => /^mailto:/i.test(f))
+      const attach = files.filter((f) => /^([a-z]:[\\/]|\\\\)/i.test(f))
+      if (link) openMailto(link)
+      if (attach.length) {
+        const names = attach.map((p) => p.split(/[\\/]/).pop()).join(', ')
+        setDraft((d) => (d && link ? { ...d, attachments: [...d.attachments, ...attach] } : { ...blank({ subject: names.length > 80 ? `${attach.length} files` : names }), attachments: attach }))
+      }
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [openMailto, accountId, account?.signatureNew]
+  )
   const handled = useRef(false)
   useEffect(() => {
     if (handled.current || !accountId) return
     handled.current = true
-    const link = launch.files.find((f) => /^mailto:/i.test(f))
-    if (link) openMailto(link)
-  }, [accountId, launch.files, openMailto])
-  useEffect(() => window.facet.onOpenFiles((files) => files.filter((f) => /^mailto:/i.test(f)).forEach(openMailto)), [openMailto])
+    openWithFiles(launch.files)
+  }, [accountId, launch.files, openWithFiles])
+  useEffect(() => window.facet.onOpenFiles(openWithFiles), [openWithFiles])
 
   // ---------- keys ----------
 

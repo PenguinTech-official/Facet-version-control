@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import type { LucideIcon } from 'lucide-react'
 import { DEFAULT_SETTINGS, type LaunchInfo, type Settings } from '@shared/types'
+import type { Connection } from '@shared/browser'
 
 /** A browser tab (only the Browser app has tabs). */
 export interface Tab {
@@ -35,7 +36,7 @@ export interface TabGroup {
 }
 
 /** A closed tab, for Ctrl Shift T. */
-interface ClosedTab {
+export interface ClosedTab {
   url: string
   title: string
   favicon?: string
@@ -78,6 +79,11 @@ interface State {
   tabs: Tab[]
   activeId: string
   groups: TabGroup[]
+  /** Auralis: a private window, where every tab is private. */
+  privateWindow: boolean
+  /** Auralis: how this window's normal tabs reach the web. */
+  connection: Connection
+  setConnection(c: Connection): void
   closed: ClosedTab[]
 
   init(launch: LaunchInfo, settings: Settings): void
@@ -152,12 +158,16 @@ export const useStore = create<State>((set, get) => ({
   groups: [],
   closed: [],
   activeId: '',
+  privateWindow: false,
+  connection: 'default',
+  setConnection: (connection) => set({ connection }),
 
   init(launch, settings) {
     set({ launch, settings })
     if (launch.app === 'browser') {
-      const first = newTab()
-      set({ tabs: [first], activeId: first.id })
+      const privateWindow = launch.view === 'private'
+      const first = newTab({ private: privateWindow })
+      set({ tabs: [first], activeId: first.id, privateWindow })
     }
   },
 
@@ -175,7 +185,7 @@ export const useStore = create<State>((set, get) => ({
     const current = s.tabs.find((t) => t.id === s.activeId)
     // A new tab opens next to the current one, in its space (not pinned) unless told otherwise.
     const groupId = opts && 'groupId' in opts ? opts.groupId : current && !current.pinned ? current.groupId : undefined
-    const tab = newTab({ ...opts, groupId })
+    const tab = newTab({ ...opts, groupId, private: s.privateWindow || opts?.private })
     const index = s.tabs.findIndex((t) => t.id === s.activeId)
     const tabs = [...s.tabs]
     tabs.splice(index + 1, 0, tab)

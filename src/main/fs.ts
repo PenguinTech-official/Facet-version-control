@@ -1,18 +1,20 @@
 import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeImage, shell, type WebContents } from 'electron'
 import { spawn } from 'node:child_process'
 import { existsSync, watch, type FSWatcher } from 'node:fs'
-import { lstat, mkdir, readdir, readFile, rename, stat, statfs, writeFile } from 'node:fs/promises'
+import { access, lstat, mkdir, readdir, readFile, rename, stat, statfs, writeFile } from 'node:fs/promises'
 import { basename, dirname, extname, join } from 'node:path'
 import { FS_IPC, isHiddenName, type FileEntry, type FileStat, type ListResult, type OpResult, type Place } from '@shared/fs'
 import { archiveFolderExists, listArchivePath, setupArchives, splitArchivePath } from './archive'
 import { iconFile } from './icons'
 import { setupJobs } from './jobs'
-import { listShares, mappedDrives, setupNetwork } from './network'
+import { isNetworkPath, listShares, mappedDrivesFast, setupNetwork } from './network'
 import { splitUnc } from '@shared/network'
 import { uniqueTarget, validName } from './paths'
 import { officePreview } from './office'
 import { OFFICE_IPC } from '@shared/office'
-import { copyOrMove as transfer, trashItems } from './transfer'
+import { copyOrMove as transfer, deleteItems, trashItems } from './transfer'
+import { createShortcuts, properties, resolveTyped, setAttributes } from './fileProps'
+import { openShellDialog } from './winshell'
 
 /** File operations for the Files app (and file pickers for the Player and Editor). */
 
@@ -54,8 +56,9 @@ async function entriesOf(dir: string, items: { name: string; isLink: boolean }[]
 }
 
 /**
- * Lists a folder. Windows makes every stat slow (about 60 µs a file, mostly the antivirus), so a big folder
- * comes back at once with names only (`partial`); the UI then asks again with details for sizes and dates.
+ * Lists a folder. Windows makes every stat slow (about 60 µs a file, mostly the antivirus; a network round trip on
+ * a shared folder), so a big or network folder comes back at once with names only (`partial`); the UI then asks
+ * again with details for sizes and dates.
  */
 async function list(dir: string, sender?: WebContents, details = false): Promise<ListResult> {
   // "\\server" alone isn't a folder: list the computer's shared folders, like Explorer.
@@ -77,7 +80,8 @@ async function list(dir: string, sender?: WebContents, details = false): Promise
     return { path: dir, entries: [], error: code === 'EPERM' || code === 'EACCES' ? "You don't have permission to open this folder." : (err as Error).message }
   }
   try {
-    if (!details && dirents.length > QUICK_LIST_OVER) {
+    // On another computer every stat is a round trip: names first there, whatever the size.
+    if (!details && (dirents.length > QUICK_LIST_OVER || (dirents.length > 40 && isNetworkPath(dir)))) {
       const entries: FileEntry[] = []
       const links: { name: string; isLink: boolean }[] = []
       for (const d of dirents) {
@@ -110,33 +114,36 @@ async function places(): Promise<Place[]> {
   ]
   const out: Place[] = known.filter(([, , p]) => existsSync(p)).map(([kind, name, path]) => ({ id: kind, kind, name, path }))
 
-  const drives: string[] = []
+  let drives: string[] = []
   if (process.platform === 'win32') {
-    for (let c = 67; c <= 90; c++) {
-      const root = `${String.fromCharCode(c)}:\\`
-      if (existsSync(root)) drives.push(root)
-    }
-    if (existsSync('A:\\')) drives.unshift('A:\\')
+    // Checked at once and without blocking: a disconnected network drive can take seconds to say it's gone.
+    const roots = ['A', ...'CDEFGHIJKLMNOPQRSTUVWXYZ'].map((c) => `${c}:\\`)
+    const here = await Promise.all(roots.map((r) => Promise.race([access(r).then(() => true, () => false), new Promise<boolean>((ok) => setTimeout(() => ok(false), 1500))])))
+    drives = roots.filter((_, i) => here[i])
   } else drives.push('/')
-  const mapped = new Map((await mappedDrives().catch(() => [])).map((d) => [d.letter, d.remote]))
-  for (const root of drives) {
-    const letter = root.slice(0, 2)
-    const remote = mapped.get(letter.toUpperCase())
-    const unc = remote ? splitUnc(remote) : null
-    // Mapped drives are named like Explorer does: "media (\\nas) (Z:)".
-    const name = process.platform !== 'win32' ? 'Computer' : unc ? `${unc.share ?? unc.server} (\\\\${unc.server}) (${letter})` : `Local Disk (${letter})`
-    const place: Place = { id: root, kind: 'drive', name, path: root, remote }
-    try {
-      // A network drive whose computer is off can take a long time to answer.
-      const s = await (remote ? Promise.race([statfs(root), new Promise<never>((_, no) => setTimeout(() => no(new Error('slow')), 3000))]) : statfs(root))
-      place.total = s.blocks * s.bsize
-      place.free = s.bavail * s.bsize
-    } catch {
-      /* removable drive without media */
-    }
-    out.push(place)
-  }
-  return out
+  // Mapped drives' names: from the cache, or skipped if net use is slow this time (the next call has them).
+  const mapped = new Map((await mappedDrivesFast(400)).map((d) => [d.letter, d.remote]))
+  // All drives at once: a slow one doesn't hold up the others.
+  const found = await Promise.all(
+    drives.map(async (root) => {
+      const letter = root.slice(0, 2)
+      const remote = mapped.get(letter.toUpperCase())
+      const unc = remote ? splitUnc(remote) : null
+      // Mapped drives are named like Explorer does: "media (\\nas) (Z:)".
+      const name = process.platform !== 'win32' ? 'Computer' : unc ? `${unc.share ?? unc.server} (\\\\${unc.server}) (${letter})` : `Local Disk (${letter})`
+      const place: Place = { id: root, kind: 'drive', name, path: root, remote }
+      try {
+        // Any drive can be slow to answer (a network drive whose computer is off, a waking USB disk).
+        const s = await Promise.race([statfs(root), new Promise<never>((_, no) => setTimeout(() => no(new Error('slow')), remote ? 3000 : 1500))])
+        place.total = s.blocks * s.bsize
+        place.free = s.bavail * s.bsize
+      } catch {
+        /* removable drive without media */
+      }
+      return place
+    })
+  )
+  return [...out, ...found]
 }
 
 async function copyOrMove(sender: WebContents, sources: string[], destDir: string, move: boolean): Promise<OpResult> {
@@ -230,9 +237,18 @@ export function setupFs(): void {
   )
   ipcMain.handle(FS_IPC.places, () => places())
   ipcMain.handle(FS_IPC.open, async (_e, p: unknown) => (isPath(p) ? (await shell.openPath(p)) || null : 'Invalid path'))
-  ipcMain.on(FS_IPC.showInFolder, (_e, p: unknown) => isPath(p) && shell.showItemInFolder(p))
   // Recycle Bin, so it can be restored; a job with progress for many items.
   ipcMain.handle(FS_IPC.trash, (e, list: unknown): Promise<OpResult> => trashItems(e.sender, paths(list)))
+  ipcMain.handle(FS_IPC.deleteForever, (e, list: unknown): Promise<OpResult> => deleteItems(e.sender, paths(list)))
+  ipcMain.handle(FS_IPC.properties, (_e, p: unknown) => (isPath(p) ? properties(p) : null))
+  ipcMain.handle(FS_IPC.setAttributes, (_e, p: unknown, change: unknown) =>
+    isPath(p) && change && typeof change === 'object' ? setAttributes(p, change as { readOnly?: boolean; hidden?: boolean }) : fail('Invalid path')
+  )
+  ipcMain.handle(FS_IPC.shortcut, (_e, list: unknown, dir: unknown) => createShortcuts(paths(list), isPath(dir) ? dir : null))
+  ipcMain.handle(FS_IPC.resolve, (_e, input: unknown) => (typeof input === 'string' && input.length < 4096 ? resolveTyped(input) : null))
+  ipcMain.on(FS_IPC.shellDialog, (_e, kind: unknown, p: unknown) => {
+    if ((kind === 'format' || kind === 'properties') && isPath(p) && existsSync(p)) openShellDialog(kind, p)
+  })
   // Windows' own "Open with" dialog ("Choose another app").
   ipcMain.on(FS_IPC.openWith, (_e, p: unknown) => {
     if (isPath(p) && existsSync(p) && process.platform === 'win32') spawn('rundll32.exe', ['shell32.dll,OpenAs_RunDLL', p], { detached: true, stdio: 'ignore' }).unref()

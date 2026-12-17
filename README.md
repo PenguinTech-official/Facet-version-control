@@ -101,15 +101,27 @@ $env:FACET_VMP_SIGN = "1"; npm run dist
 
 ## Vexa tabs and two panes
 
-- **Tabs**: Ctrl T (a new tab on the same folder), Ctrl W, Ctrl Tab / Ctrl Shift Tab, Ctrl 1–9; middle-click a
+- **Tabs**: the tab row appears once there are two tabs. Ctrl T (a new tab on the same folder), Ctrl W, Ctrl Tab / Ctrl Shift Tab, Ctrl 1–9; middle-click a
   folder (or right-click → Open in new tab) to open it in a new tab, middle-click a tab to close it. Each tab keeps
   its own history, selection and search.
-- **Two panes**: F6 (or the button at the end of the tab row) puts a second pane beside the first, starting on the
+- **Two panes**: F6 (or the two-pane button in the toolbar) puts a second pane beside the first, starting on the
   same folder; each pane has its own tabs. Tab switches panes; the one your keys go to has an accent line above its
   tabs, and the sidebar opens places there.
 - **Across the panes**: select files and press **F5 to copy** or **F6 to move** them into the other pane's folder (or
-  use the two buttons in the action row, or the right-click menu). This works into and out of archives too. Dragging
-  between panes moves (Ctrl copies), like Explorer.
+  use the two buttons in the action row, or the right-click menu). This works into and out of archives too.
+- **Dragging** works like Explorer: onto a folder, a sidebar place or the other pane, the same drive moves and another
+  drive copies; hold Ctrl to copy, Shift to move, Alt to make shortcuts.
+
+## Vexa menus, Properties and the address bar
+
+- The right-click menu starts with Cut, Copy, Rename, Share (e-mail the files with Elaris) and Delete as icons.
+  It also has Create shortcut, Copy path, Delete permanently (Shift Del, asks once) and **Properties** (Alt Enter):
+  size and size on disk, contents, dates, free space, a shortcut's target, and Read-only / Hidden. "Windows
+  properties…" opens Windows' own sheet. Right-click a drive on This PC for Format… (not the Windows or network
+  drives).
+- Deleting skips files that are in use or protected and says which, so clearing %temp% doesn't stop half way.
+- The address bar: click a › to pick a folder inside it (or a place/drive at the start); right-click it to copy or
+  edit the address. Type %temp%, %appdata%\Microsoft, ~ or shell:startup to go there.
 - The tabs and panes come back the next time you open Vexa (unless it's opened on a particular folder).
 
 ## Vexa archives
@@ -203,7 +215,7 @@ Plays the music in your **Music** folder (add more folders with the folder butto
 for their tags and album art (inside the file, or `cover.jpg`/`folder.jpg` next to it); later starts only read changes.
 
 - **Now playing** fills the window; **Up next**, **Library** (albums, songs, artists, search) and **Playlists** are beside it.
-- Right-click a song: Play, Play next, Add to queue, Add to playlist, Show in Windows Explorer.
+- Right-click a song: Play, Play next, Add to queue, Add to playlist.
 - Shuffle, repeat (all, one song), volume; Windows' media controls and the keyboard's media keys work.
 - **Mini player**: a small window that stays on top. The queue and position are remembered between runs.
 - MP3, AAC/M4A, FLAC, WAV, OGG and Opus play directly; WMA, APE, ALAC and others go through FFmpeg.
@@ -301,7 +313,7 @@ scripts             Icon rendering, installer script generator, VMP-signing hook
 - Type to find an app (by name or by what it does: "pdf", "music") or a recent file; ↑ ↓ ← → move, Enter opens,
   Esc closes. Delete removes the highlighted recent item.
 - **Recent**: folders you opened in Vexa, archives in Zyvera, projects and files in Devora, PDFs in Docura, images
-  in Lumora, videos in Veyra and music in Sonora (`%APPDATA%Facetecent.json`, at most 15 per app). Auralis and
+  in Lumora, videos in Veyra and music in Sonora (`%APPDATA%\Facet\recent.json`, at most 15 per app). Auralis and
   Elaris add nothing. Turn it off or clear it in Facet's settings.
 - **Settings** (in the launcher's footer or the tray menu): appearance for every app, start with Windows (off by
   default; it starts in the tray), the shortcut, recent items, updates. **Quit Facet** closes only the launcher.
@@ -310,18 +322,21 @@ scripts             Icon rendering, installer script generator, VMP-signing hook
 
 - **Tab rail** on the left: pinned sites as icons on top, then **spaces** (named, colored groups that fold), then the
   other tabs. Drag a tab onto another tab, a space or the pinned row to move it. Right-click a tab: pin, mute, move to a
-  space, duplicate, close others. **Ctrl Shift B** (or the button at the top) shows icons only.
+  space, duplicate, close others. **Ctrl Shift B** (or the button at the top) shows icons only; hover an icon for
+  its close badge. Drop text or a link on the rail to open it (or search for it) in a new tab.
+- A blue line along the top of the page shows it loading.
 - The page sits in a rounded card; the **address bar floats at its foot** (Ctrl L), and its suggestions and menus open
   upward.
 - **History** (Ctrl H) and **Bookmarks** (Ctrl Shift O) slide out from the rail: search, open, remove, clear history.
-- **Reopen closed tab** (Ctrl Shift T), **mute** a tab from the rail (a speaker shows on tabs playing sound).
+- **Reopen closed tab** (Ctrl Shift T, again for older ones; kept across restarts), **mute** a tab from the rail (a speaker shows on tabs playing sound).
 - **Continue where you left off** (Settings, on by default): the first window of a start brings back your tabs and
   spaces; they load when you open them. Private tabs are never saved.
 - Links that other apps open (a sign-in page, a link in mail) open on that page, also when Auralis wasn't running.
 
 ## Auralis privacy
 
-- **Private tabs** use an in-memory session, wiped when the last private tab closes. No history is recorded.
+- **Private windows** (Ctrl Shift N, the mask button, or "Open link in private window") use an in-memory session,
+  wiped when the last private tab closes. No history is recorded, and their tabs are never saved.
 - **Adblocker**: Ghostery's engine with the full prebuilt lists, refreshed every 3 days. Can be turned off per site.
 - A **plain Chrome user agent**: Auralis leaves its own name and Electron's out of it, so sites that only accept
   known browsers (WhatsApp Web) work.
@@ -330,6 +345,9 @@ scripts             Icon rendering, installer script generator, VMP-signing hook
 - Camera, microphone, location and notifications always ask first.
 
 ## Auralis connection: proxy and Tor
+
+- **Per window**: the chip by the shield chooses this window's road: as in Settings, Directly, through the proxy, or
+  through Tor (Tor starts when you pick it). Each road keeps its own cookies and sign-ins.
 
 - **Proxy** (Settings → Connection): Windows' setting (default), none, or manual HTTP, HTTPS or SOCKS5 with
   **per-site rules**: either every site uses the proxy except a list, or only the listed sites do. Patterns:

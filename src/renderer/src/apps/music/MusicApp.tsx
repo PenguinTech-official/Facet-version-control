@@ -410,8 +410,7 @@ export default function MusicApp() {
         { label: 'Add to queue', icon: ListEnd, run: () => addToQueue([t]) },
         { label: 'Add to playlist', icon: ListPlus, sub: addToPlaylistEntries([t]) },
         null,
-        ...extra,
-        { label: 'Show in Windows Explorer', icon: FolderOpen, run: () => window.facet.fs.showInFolder(t.path) }
+        ...extra
       ]
     })
   }

@@ -56,6 +56,12 @@ function Panel({ entries, x, y, parent, onClose, onBack, focusFirst, label }: Pa
   const ref = useRef<HTMLDivElement>(null)
   const [pos, setPos] = useState({ x, y, ready: false })
   const [openSub, setOpenSub] = useState<{ index: number; rect: DOMRect; focus: boolean } | null>(null)
+  /** The submenu's parent rect: the item's height, the whole panel's width. */
+  const subRect = (item: HTMLElement): DOMRect => {
+    const p = ref.current?.getBoundingClientRect()
+    const r = item.getBoundingClientRect()
+    return p ? new DOMRect(p.left, r.top, p.width, r.height) : r
+  }
   const hoverTimer = useRef<number>(0)
   const list = tidy(entries)
 
@@ -65,7 +71,7 @@ function Panel({ entries, x, y, parent, onClose, onBack, focusFirst, label }: Pa
     if (!el) return
     const r = el.getBoundingClientRect()
     let nx = x
-    if (nx + r.width > window.innerWidth - 6) nx = parent ? parent.left - r.width + 4 : window.innerWidth - r.width - 6
+    if (nx + r.width > window.innerWidth - 6) nx = parent ? parent.left - r.width - 4 : window.innerWidth - r.width - 6
     const ny = Math.max(6, Math.min(y, window.innerHeight - r.height - 6))
     setPos({ x: Math.max(6, nx), y: ny, ready: true })
   }, [x, y, parent])
@@ -97,7 +103,7 @@ function Panel({ entries, x, y, parent, onClose, onBack, focusFirst, label }: Pa
       else onClose()
     } else if (k === 'ArrowRight') {
       const i = Number((document.activeElement as HTMLElement)?.dataset.sub)
-      if (!Number.isNaN(i)) setOpenSub({ index: i, rect: (document.activeElement as HTMLElement).getBoundingClientRect(), focus: true })
+      if (!Number.isNaN(i)) setOpenSub({ index: i, rect: subRect(document.activeElement as HTMLElement), focus: true })
     } else return
     e.preventDefault()
     e.stopPropagation()
@@ -155,11 +161,11 @@ function Panel({ entries, x, y, parent, onClose, onBack, focusFirst, label }: Pa
               className={`menu-item${e.danger ? ' danger' : ''}${openSub?.index === i ? ' open' : ''}`}
               onMouseEnter={(ev) => {
                 window.clearTimeout(hoverTimer.current)
-                const rect = ev.currentTarget.getBoundingClientRect()
+                const rect = subRect(ev.currentTarget)
                 // A short delay, so moving the mouse across items doesn't flash every submenu.
                 hoverTimer.current = window.setTimeout(() => setOpenSub(hasSub ? { index: i, rect, focus: false } : null), hasSub ? 120 : 200)
               }}
-              onClick={(ev) => (hasSub ? setOpenSub({ index: i, rect: ev.currentTarget.getBoundingClientRect(), focus: true }) : run(e))}
+              onClick={(ev) => (hasSub ? setOpenSub({ index: i, rect: subRect(ev.currentTarget), focus: true }) : run(e))}
             >
               {Icon ? <Icon size={15} /> : <span className="menu-icon-gap" />}
               <span>{e.label}</span>
@@ -176,8 +182,8 @@ function Panel({ entries, x, y, parent, onClose, onBack, focusFirst, label }: Pa
           <Panel
             key={openSub.index}
             entries={e.sub}
-            x={openSub.rect.right - 4}
-            y={openSub.rect.top - 5}
+            x={openSub.rect.right + 4}
+            y={openSub.rect.top - 6}
             parent={openSub.rect}
             label={e.label}
             onClose={onClose}

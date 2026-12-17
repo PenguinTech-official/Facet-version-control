@@ -25,8 +25,10 @@ import {
   FolderPlus,
   FolderSearch,
   FolderTree,
+  Forward,
   Home,
   Image as ImageIcon,
+  Info,
   LayoutGrid,
   Link,
   List,
@@ -41,6 +43,7 @@ import {
   RotateCw,
   Scissors,
   Search,
+  Share2,
   ShieldCheck,
   SquareArrowOutUpRight,
   Trash2,
@@ -59,6 +62,7 @@ import { AppIcon } from '../../components/AppIcon'
 import { NETWORK, splitUnc } from '@shared/network'
 import { Menu, type MenuEntry } from '../../components/Menu'
 import { ImageViewer } from './ImageViewer'
+import { PropertiesDialog } from './Properties'
 import { FontView, OfficeView, QuickLook, isFont, isOffice } from './QuickLook'
 import { NO_REFINEMENT, RefineButton, refineSummary, refineTest, type Refinement } from './Refine'
 import type { ContentEvent, ContentHit } from '@shared/office'
@@ -247,6 +251,58 @@ function crumbs(p: string): { name: string; path: string }[] {
   return out
 }
 
+// ---------- drag and drop, as in Explorer ----------
+
+type DropMode = 'move' | 'copy' | 'link'
+
+/** What this window is dragging (a drag from another program isn't known until the drop). */
+let dragSources: string[] | null = null
+// A new click ends whatever drag came before (Windows' drag doesn't report its end to the page).
+window.addEventListener('mousedown', () => (dragSources = null), true)
+
+const volumeOf = (p: string): string => {
+  const unc = splitUnc(p)
+  return (unc ? `\\\\${unc.server}\\${unc.share ?? ''}` : p.slice(0, 2)).toLowerCase()
+}
+const isSep = (c: string | undefined): boolean => c === '\\' || c === '/'
+
+/** Explorer's rule: on the same drive a drop moves, onto another it copies; Ctrl copies, Shift moves, Alt makes shortcuts. */
+function dropMode(sources: string[] | null, dest: string, e: { ctrlKey: boolean; shiftKey: boolean; altKey: boolean }): DropMode | null {
+  if (e.altKey) return 'link'
+  if (e.ctrlKey) return 'copy'
+  if (e.shiftKey) return 'move'
+  if (!sources?.length) return null
+  return volumeOf(sources[0]) === volumeOf(dest) ? 'move' : 'copy'
+}
+
+/** The sources that can go into dest: not dest itself or a folder holding it, and (moving) not already there. */
+function droppable(sources: string[], dest: string, mode: DropMode): string[] {
+  const d = dest.toLowerCase()
+  return sources.filter((p) => {
+    const s = p.toLowerCase()
+    if (s === d || (d.startsWith(s) && isSep(d[s.length]))) return false
+    return mode !== 'move' || parentOf(p).toLowerCase() !== d
+  })
+}
+
+function dropFiles(sources: string[], dest: string, mode: DropMode): Promise<OpResult> | null {
+  const list = droppable(sources, dest, mode)
+  if (!list.length) return null
+  return mode === 'link' ? window.facet.fs.shortcut(list, dest) : mode === 'copy' ? window.facet.fs.copy(list, dest) : window.facet.fs.move(list, dest)
+}
+
+const DROP_VERB: Record<DropMode, string> = { move: 'Move to', copy: 'Copy to', link: 'Create shortcut in' }
+
+/** The label by the pointer while dragging over a folder. */
+function DropHint({ hint }: { hint: { x: number; y: number; text: string } | null }) {
+  if (!hint) return null
+  return (
+    <div className="drop-hint" style={{ left: hint.x + 14, top: hint.y + 18 }}>
+      {hint.text}
+    </div>
+  )
+}
+
 interface Menu {
   x: number
   y: number
@@ -300,6 +356,8 @@ interface PaneProps {
   onOpenOther?(path: string): void
   /** The other pane's folder changed (so it lists again: archives aren't watched). */
   onChangedOther?(): void
+  /** Shown in the toolbar when there's no tab row (one tab): one pane or two. */
+  onToggleSplit?(): void
 }
 
 export function Pane(props: PaneProps) {
@@ -349,7 +407,12 @@ export function Pane(props: PaneProps) {
   const [contents, setContents] = useState(false)
   useEffect(() => setShowPreview(!split), [split])
   const [notice, setNotice] = useState<{ text: string; error?: boolean } | null>(null)
+  /** Shift+Delete: delete for good, after asking. */
   const [confirmDelete, setConfirmDelete] = useState<string[] | null>(null)
+  const [propsFor, setPropsFor] = useState<string[] | null>(null)
+  const [driveMenu, setDriveMenu] = useState<{ x: number; y: number; place: Place } | null>(null)
+  /** Dragging over this pane: where a drop would go, and the label by the pointer. */
+  const [drop, setDrop] = useState<{ dest: string; x: number; y: number; text: string } | null>(null)
   /** The archive the current folder is in, or null for a normal folder. */
   const [archive, setArchive] = useState<string | null>(null)
   /** The archive can be changed (ZIP, 7z, TAR, WIM); RAR, ISO and the rest are read-only. */
@@ -385,7 +448,14 @@ export function Pane(props: PaneProps) {
 
   // ---------- loading ----------
 
-  const refreshPlaces = useCallback(() => window.facet.fs.places().then(setPlaces), [])
+  const refreshPlaces = useCallback(
+    () =>
+      window.facet.fs.places().then((ps) => {
+        setPlaces(ps)
+        return ps
+      }),
+    []
+  )
 
   /** Shows the password prompt; true once the archive is unlocked, false if the user cancels. */
   const askPassword = useCallback(
@@ -414,6 +484,8 @@ export function Pane(props: PaneProps) {
       }
       setLoading(true)
       const res = await window.facet.fs.list(dir)
+      // Moved on while this slow folder (a network one) was listing: its answer is no longer wanted.
+      if (pathRef.current !== null && pathRef.current !== dir) return
       setLoading(false)
       setEntries(res.entries)
       setError(res.error ?? '')
@@ -462,9 +534,8 @@ export function Pane(props: PaneProps) {
   )
 
   useEffect(() => {
-    refreshPlaces().then(() => undefined)
     // Start in the folder given on the command line, else the home folder.
-    window.facet.fs.places().then((ps) => {
+    void refreshPlaces().then((ps) => {
       if (zyvera) {
         if (zyveraRootRef.current) navigate(zyveraRootRef.current)
         return
@@ -915,7 +986,7 @@ export function Pane(props: PaneProps) {
   }
 
   const run = async (p: Promise<{ ok: boolean; error?: string; paths?: string[] }>, done?: string): Promise<string[] | null> => {
-    const r = (await p) as { ok: true; paths?: string[] } | { ok: false; error: string }
+    const r = (await p) as { ok: true; paths?: string[]; note?: string } | { ok: false; error: string }
     if (!r.ok) {
       // Cancelled from the progress panel: what finished stays, so show it.
       if (r.error === 'Cancelled.') say('Cancelled')
@@ -923,7 +994,8 @@ export function Pane(props: PaneProps) {
       if (path) load(path, true)
       return null
     }
-    if (done) say(done)
+    if (r.note) say(r.note, true)
+    else if (done) say(done)
     if (path) load(path, true)
     refreshSearch()
     return r.paths ?? []
@@ -972,6 +1044,42 @@ export function Pane(props: PaneProps) {
       return setConfirmRemove(paths)
     }
     await run(window.facet.fs.trash(paths), `Moved ${paths.length === 1 ? '1 item' : `${paths.length} items`} to the Recycle Bin`)
+  }
+
+  /** Where a drop lands: the folder under the pointer (not one being dragged), else the folder shown. */
+  const dropAt = (e: React.DragEvent): { dest: string; name: string } | null => {
+    if (!path || path === THIS_PC || path === NETWORK || search) return null
+    if (archive) return editable ? { dest: path, name: tabLabel(path) } : null
+    const row = (e.target as HTMLElement).closest<HTMLElement>('[data-path]')
+    const i = row?.dataset.path ? indexOf.get(row.dataset.path) : undefined
+    const hit = i !== undefined ? shown[i] : null
+    if (hit?.isDir && !dragSources?.includes(hit.path)) return { dest: hit.path, name: hit.name }
+    return { dest: path, name: tabLabel(path) }
+  }
+
+  /** Gone for good (asked first); what's in use is skipped. */
+  const deleteForever = async (paths: string[]): Promise<void> => {
+    setConfirmDelete(null)
+    if (!paths.length) return
+    await run(window.facet.fs.deleteForever(paths), `Deleted ${paths.length === 1 ? '1 item' : `${paths.length} items`}`)
+  }
+
+  /** The drive Windows runs from (the home folder's): never offered for Format. */
+  const systemDrive = places.find((p) => p.kind === 'home')?.path.slice(0, 2).toUpperCase()
+
+  /** Share: a new e-mail in Elaris with the files attached (folders can't be attached). */
+  const share = (entries: FileEntry[]): void => {
+    const files = entries.filter((e) => !e.isDir).map((e) => e.path)
+    if (!files.length) return say("Folders can't be attached. Compress the folder to ZIP first, then share the ZIP.", true)
+    window.facet.openApp('mail', files)
+    if (files.length < entries.length) say('Folders were left out: only files can be attached.')
+  }
+
+  const makeShortcuts = async (entries: FileEntry[]): Promise<void> => {
+    const r = await window.facet.fs.shortcut(entries.map((e) => e.path))
+    if (!r.ok) return say(r.error, true)
+    if (path) load(path, true)
+    say(r.paths?.length === 1 ? `Created “${r.paths[0].split(/[/\\]/).pop()}”` : `Created ${r.paths?.length} shortcuts`)
   }
 
   const copy = (cut: boolean): void => {
@@ -1082,7 +1190,7 @@ export function Pane(props: PaneProps) {
       const i = target ? (indexOf.get(target.path) ?? -1) : -1
       if (i >= 0) setQuick(i)
     } else if (k === 'enter' && selectedEntries.length) {
-      if (ev.altKey) setShowPreview(true)
+      if (ev.altKey && !archive) setPropsFor(selectedEntries.map((e) => e.path))
       else if (ctrl && search && focus) openLocation(focus.path)
       else selectedEntries.slice(0, 10).forEach(open)
     } else if (k === 'arrowdown') moveSelection(cols, ev)
@@ -1149,7 +1257,6 @@ export function Pane(props: PaneProps) {
       { id: 'view-grid', label: 'Icons view', group: 'View', icon: LayoutGrid, run: () => update({ filesView: 'grid' }) },
       { id: 'preview', label: showPreview ? 'Hide preview' : 'Show preview', group: 'View', icon: PanelRight, run: () => setShowPreview((x) => !x) },
       ...(archive ? [{ id: 'extract-all', label: 'Extract this archive', group: 'Files', icon: PackageOpen, run: () => extractHere([]) }] : []),
-      ...(path && !archive ? [{ id: 'open-explorer', label: 'Open this folder in Windows Explorer', group: 'Files', icon: SquareArrowOutUpRight, run: () => window.facet.fs.open(path) }] : []),
       ...places.map((p) => ({ id: `place-${p.id}`, label: `Go to ${p.name}`, group: 'Places', icon: PLACE_ICON[p.kind], run: () => navigate(p.path) }))
     ])
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1254,7 +1361,7 @@ export function Pane(props: PaneProps) {
               <RotateCw size={15} className={loading ? 'spin' : ''} />
             </button>
 
-            <PathBar path={path ?? ''} editing={editingPath} setEditing={setEditingPath} onGo={navigate} onError={(m) => say(m, true)} />
+            <PathBar path={path ?? ''} places={places} showHidden={settings.filesShowHidden} editing={editingPath} setEditing={setEditingPath} onGo={navigate} onError={(m) => say(m, true)} />
 
             <label className="files-search">
               <Search size={14} />
@@ -1433,6 +1540,11 @@ export function Pane(props: PaneProps) {
             <button className={`tool-btn${showPreview ? ' pressed' : ''}`} onClick={() => setShowPreview((x) => !x)} aria-label="Preview pane" title="Preview pane" aria-pressed={showPreview}>
               <PanelRight size={16} />
             </button>
+            {props.onToggleSplit && (
+              <button className={`tool-btn${split ? ' pressed' : ''}`} onClick={props.onToggleSplit} aria-pressed={split} aria-label={split ? 'Close the second pane (F6)' : 'Two panes (F6)'} title={split ? 'Close the second pane (F6)' : 'Two panes side by side (F6)'}>
+                <Columns2 size={16} />
+              </button>
+            )}
           </div>
 
           <div className="files-body">
@@ -1443,15 +1555,38 @@ export function Pane(props: PaneProps) {
               onContextMenu={(e) => e.target === e.currentTarget && path && onContext(e, null)}
               onMouseDown={(e) => e.target === e.currentTarget && setSelected(new Set())}
               onDragOver={(e) => {
-                if (path && (!archive || editable) && e.dataTransfer.types.includes('Files')) e.preventDefault()
+                if (!e.dataTransfer.types.includes('Files')) return
+                const at = dropAt(e)
+                if (!at) return
+                e.preventDefault()
+                if (archive) {
+                  e.dataTransfer.dropEffect = 'copy'
+                  return
+                }
+                const mode = dropMode(dragSources, at.dest, e)
+                e.dataTransfer.dropEffect = mode === 'link' ? 'link' : mode === 'copy' ? 'copy' : 'move'
+                const text = `${mode ? DROP_VERB[mode] : 'Drop in'} ${at.name}`
+                const { clientX: x, clientY: y } = e
+                setDrop((d) => (d && d.dest === at.dest && d.text === text && Math.abs(d.x - x) < 3 && Math.abs(d.y - y) < 3 ? d : { dest: at.dest, x, y, text }))
+              }}
+              onDragLeave={(e) => {
+                if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDrop(null)
               }}
               onDrop={async (e) => {
                 e.preventDefault()
-                if (!path) return
+                setDrop(null)
+                const at = dropAt(e)
                 const dropped = [...e.dataTransfer.files].map((f) => window.facet.fs.pathForFile(f)).filter(Boolean)
+                dragSources = null
+                if (!at || !dropped.length) return
                 if (archive) return addToArchive(dropped)
-                const paths = dropped.filter((p) => parentOf(p) !== path)
-                if (paths.length) await run(e.ctrlKey ? window.facet.fs.copy(paths, path) : window.facet.fs.move(paths, path), `${e.ctrlKey ? 'Copied' : 'Moved'} ${paths.length} item${paths.length > 1 ? 's' : ''} here`)
+                const mode = dropMode(dropped, at.dest, e) ?? 'copy'
+                const n = droppable(dropped, at.dest, mode).length
+                const job = dropFiles(dropped, at.dest, mode)
+                if (!job) return
+                const what = n === 1 ? '1 item' : `${n.toLocaleString()} items`
+                const where = at.dest === path ? 'here' : `to ${at.name}`
+                await run(job, mode === 'link' ? `Created ${n === 1 ? 'a shortcut' : `${n} shortcuts`} ${at.dest === path ? 'here' : `in ${at.name}`}` : `${mode === 'move' ? 'Moved' : 'Copied'} ${what} ${where}`)
               }}
             >
               {path === NETWORK && !search ? (
@@ -1459,7 +1594,20 @@ export function Pane(props: PaneProps) {
               ) : path === THIS_PC && !search ? (
                 <div className="drives">
                   {drives.map((d) => (
-                    <button key={d.id} className="drive-card" onDoubleClick={() => navigate(d.path)} onKeyDown={(e) => e.key === 'Enter' && navigate(d.path)}>
+                    <button
+                      key={d.id}
+                      className="drive-card"
+                      onDoubleClick={() => navigate(d.path)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' && e.altKey) setPropsFor([d.path])
+                        else if (e.key === 'Enter') navigate(d.path)
+                      }}
+                      onContextMenu={(e) => {
+                        e.preventDefault()
+                        e.stopPropagation()
+                        setDriveMenu({ x: e.clientX, y: e.clientY, place: d })
+                      }}
+                    >
                       <HardDrive size={30} />
                       <span className="drive-text">
                         <span className="setting-label">{d.name}</span>
@@ -1532,11 +1680,13 @@ export function Pane(props: PaneProps) {
                       onOpen={() => open(e)}
                       onContext={(ev) => onContext(ev, e)}
                       onRename={(name) => rename(e, name)}
+                      dropTarget={drop?.dest === e.path}
                       onDragStart={(ev) => {
                         ev.preventDefault()
                         // Windows needs real files at the moment a drag starts; archive items aren't extracted yet.
                         if (archive) return say('To take files out of an archive, use Copy and Paste or Extract.')
                         const paths = selected.has(e.path) ? selectedEntries.map((x) => x.path) : [e.path]
+                        dragSources = paths
                         window.facet.fs.startDrag(paths)
                       }}
                     />
@@ -1644,7 +1794,6 @@ export function Pane(props: PaneProps) {
                 const p = await realPath(e)
                 if (p) window.facet.openApp('images', [p])
               }}
-              onShowInExplorer={archive ? undefined : (e) => window.facet.fs.showInFolder(e.path)}
               onDelete={
                 archive
                   ? undefined
@@ -1718,6 +1867,7 @@ export function Pane(props: PaneProps) {
             searching={!!search}
             tabs={!!props.onOpenTab}
             split={!!other}
+            hasFiles={selectedEntries.some((e) => !e.isDir)}
             onClose={() => setMenu(null)}
             actions={{
               open: () => selectedEntries.slice(0, 10).forEach(open),
@@ -1745,8 +1895,9 @@ export function Pane(props: PaneProps) {
                 }
               },
               openZyvera: () => selectedEntries.filter((x) => !x.isDir && isArchiveName(x.name)).slice(0, 10).forEach((x) => window.facet.openApp('archiver', [x.path])),
-              // Inside an archive, show the archive file itself.
-              showInExplorer: () => menu.target && window.facet.fs.showInFolder(archive ?? menu.target.path),
+              share: () => share(selectedEntries),
+              shortcut: () => void makeShortcuts(selectedEntries),
+              properties: () => path && setPropsFor(menu.target ? selectedEntries.map((e) => e.path) : [path]),
               openLocation: () => menu.target && openLocation(menu.target.path),
               cut: () => copy(true),
               copy: () => copy(false),
@@ -1754,6 +1905,7 @@ export function Pane(props: PaneProps) {
               copyPath: () => window.facet.fs.copyPath(menu.target ? selectedEntries.map((e) => e.path) : [path ?? '']),
               rename: () => startRename(focus),
               trash: () => trash(selectedEntries.map((e) => e.path)),
+              deleteForever: () => setConfirmDelete(selectedEntries.map((e) => e.path)),
               newFolder,
               newFile,
               refresh: () => path !== null && load(path, true),
@@ -1812,17 +1964,45 @@ export function Pane(props: PaneProps) {
           </div>
         )}
 
+        <DropHint hint={drop} />
+        {propsFor && <PropertiesDialog paths={propsFor} onClose={() => setPropsFor(null)} onError={(m) => say(m, true)} />}
+
+        {driveMenu && (
+          <Menu
+            x={driveMenu.x}
+            y={driveMenu.y}
+            label={driveMenu.place.name}
+            onClose={() => setDriveMenu(null)}
+            entries={[
+              { label: 'Open', icon: FolderOpen, keys: 'Enter', run: () => navigate(driveMenu.place.path) },
+              ...(props.onOpenTab ? [{ label: 'Open in new tab', icon: Plus, run: () => props.onOpenTab?.(driveMenu.place.path) }] : []),
+              { label: `${APPS.files.short} (new window)`, icon: SquareArrowOutUpRight, run: () => window.facet.openApp('files', [driveMenu.place.path]) },
+              null,
+              { label: 'Copy path', icon: Link, run: () => window.facet.fs.copyPath([driveMenu.place.path]) },
+              // Never the drive Windows runs from.
+              ...(driveMenu.place.remote || driveMenu.place.path.slice(0, 2).toUpperCase() === (systemDrive ?? 'C:')
+                ? []
+                : [{ label: 'Format…', icon: HardDrive, run: () => window.facet.fs.shellDialog('format', driveMenu.place.path) }]),
+              null,
+              { label: 'Properties', icon: Info, keys: 'Alt Enter', run: () => setPropsFor([driveMenu.place.path]) }
+            ]}
+          />
+        )}
+
         {confirmDelete && (
           <div className="modal-backdrop" onClick={() => setConfirmDelete(null)}>
-            <div className="modal" role="alertdialog" aria-label="Move to Recycle Bin" onClick={(e) => e.stopPropagation()}>
-              <h3>Move {confirmDelete.length === 1 ? 'this item' : `${confirmDelete.length} items`} to the Recycle Bin?</h3>
-              <p className="setting-hint">You can restore them from the Recycle Bin. Facet never deletes files permanently.</p>
+            <div className="modal" role="alertdialog" aria-label="Delete permanently" onClick={(e) => e.stopPropagation()}>
+              <h3>Permanently delete {confirmDelete.length === 1 ? `“${confirmDelete[0].split(/[/\\]/).pop()}”` : `${confirmDelete.length.toLocaleString()} items`}?</h3>
+              <p className="setting-hint">They skip the Recycle Bin and can't be restored. Items in use by other programs are left alone.</p>
               <div className="modal-actions">
-                <button className="btn" onClick={() => setConfirmDelete(null)}>
+                <button className="btn" autoFocus onClick={() => setConfirmDelete(null)}>
                   Cancel
                 </button>
-                <button className="btn danger" autoFocus onClick={() => trash(confirmDelete)}>
-                  Move to Recycle Bin
+                <button className="btn" onClick={() => trash(confirmDelete)}>
+                  Recycle Bin instead
+                </button>
+                <button className="btn danger" onClick={() => deleteForever(confirmDelete)}>
+                  Delete permanently
                 </button>
               </div>
             </div>
@@ -1851,7 +2031,7 @@ export function PlaceButton({ place, active, onClick }: { place: Place; active: 
   const Icon = PLACE_ICON[place.kind]
   const used = place.total ? (place.total - (place.free ?? 0)) / place.total : 0
   return (
-    <button className={`place${active ? ' active' : ''}`} onClick={onClick} title={place.total ? `${place.path}\n${formatSize(place.free ?? 0)} free of ${formatSize(place.total)}` : place.path}>
+    <button className={`place${active ? ' active' : ''}`} data-drop={place.path} data-name={place.name} onClick={onClick} title={place.total ? `${place.path}\n${formatSize(place.free ?? 0)} free of ${formatSize(place.total)}` : place.path}>
       <Icon size={16} />
       <span className="place-name">{place.name}</span>
       {place.total ? (
@@ -1863,9 +2043,48 @@ export function PlaceButton({ place, active, onClick }: { place: Place; active: 
   )
 }
 
-function PathBar(props: { path: string; editing: boolean; setEditing(v: boolean): void; onGo(p: string): void; onError(m: string): void }) {
+function PathBar(props: { path: string; places: Place[]; showHidden: boolean; editing: boolean; setEditing(v: boolean): void; onGo(p: string): void; onError(m: string): void }) {
   const [text, setText] = useState(props.path)
+  const [menu, setMenu] = useState<{ x: number; y: number; entries: MenuEntry[]; label: string } | null>(null)
   useEffect(() => setText(props.path), [props.path, props.editing])
+
+  const placeEntries = (): MenuEntry[] => [
+    ...props.places.filter((p) => p.kind !== 'drive').map((p) => ({ label: p.name, icon: PLACE_ICON[p.kind], run: () => props.onGo(p.path) })),
+    null,
+    { label: 'This PC', icon: Monitor, run: () => props.onGo(THIS_PC) },
+    ...props.places.filter((p) => p.kind === 'drive').map((p) => ({ label: p.name, icon: HardDrive, run: () => props.onGo(p.path) })),
+    { label: 'Network', icon: Network, run: () => props.onGo(NETWORK) }
+  ]
+
+  /** The folders inside dir, like Explorer's chevron menus. */
+  const openFolders = async (dir: string | null, at: DOMRect): Promise<void> => {
+    if (dir === null) return setMenu({ x: at.left, y: at.bottom + 4, entries: placeEntries(), label: 'Places' })
+    const r = await window.facet.fs.list(dir)
+    const folders = r.entries.filter((e) => e.isDir && (props.showHidden || !e.hidden)).sort((a, b) => naturalCompare(a.name, b.name))
+    const entries: MenuEntry[] = folders.slice(0, 300).map((e) => ({ label: e.name, icon: FolderOpen, run: () => props.onGo(e.path) }))
+    if (folders.length > 300) entries.push({ label: `${(folders.length - 300).toLocaleString()} more: open the folder`, icon: FolderOpen, run: () => props.onGo(dir) })
+    if (!entries.length) entries.push({ label: r.error ? "Can't open this folder" : 'No folders inside', disabled: true })
+    setMenu({ x: at.left, y: at.bottom + 4, entries, label: 'Folders' })
+  }
+
+  const contextMenu = (e: React.MouseEvent): void => {
+    e.preventDefault()
+    const all = crumbs(props.path)
+    setMenu({
+      x: e.clientX,
+      y: e.clientY,
+      label: 'Address',
+      entries: [
+        { label: 'Copy address', icon: Copy, run: () => window.facet.fs.copyPath([props.path]) },
+        { label: 'Edit address', icon: Pencil, keys: 'Ctrl L', run: () => props.setEditing(true) },
+        null,
+        ...(all.length > 1
+          ? [{ label: 'Location', icon: FolderTree, sub: all.slice(0, -1).reverse().map((c) => ({ label: c.path, icon: FolderOpen, run: () => props.onGo(c.path) })) }]
+          : []),
+        { label: 'Places', icon: Home, sub: placeEntries() }
+      ]
+    })
+  }
 
   if (props.editing) {
     return (
@@ -1874,9 +2093,12 @@ function PathBar(props: { path: string; editing: boolean; setEditing(v: boolean)
         onSubmit={async (e) => {
           e.preventDefault()
           let p = text.trim().replace(/^"|"$/g, '')
+          // %temp%, %appdata%\x, shell:startup and ~, like Explorer's address bar.
+          p = (await window.facet.fs.resolve(p)) ?? p
           if (/^[a-z]:$/i.test(p)) p += '\\'
           if (!p) return props.onGo(THIS_PC)
           if (/^network$/i.test(p)) return props.onGo(NETWORK)
+          if (/^this ?pc$/i.test(p)) return props.onGo(THIS_PC)
           p = p.replace(/^\/\/(?=[^/])/, '\\\\')
           // \\server alone: its shared folders (checked when listed).
           const unc = splitUnc(p)
@@ -1885,16 +2107,17 @@ function PathBar(props: { path: string; editing: boolean; setEditing(v: boolean)
           else props.onError(`Can't find “${p}”.`)
         }}
       >
-        <input autoFocus value={text} onChange={(e) => setText(e.target.value)} onBlur={() => props.setEditing(false)} onKeyDown={(e) => e.key === 'Escape' && props.setEditing(false)} spellCheck={false} aria-label="Folder path" onFocus={(e) => e.target.select()} />
+        <input autoFocus value={text} onChange={(e) => setText(e.target.value)} onBlur={() => props.setEditing(false)} onKeyDown={(e) => e.key === 'Escape' && props.setEditing(false)} spellCheck={false} aria-label="Folder path" onFocus={(e) => e.target.select()} placeholder="A folder, or %temp%, shell:startup…" />
       </form>
     )
   }
   const all = crumbs(props.path)
   // Deep paths: keep the drive and the last three folders; "…" opens the full path for editing.
   const parts = all.length > 5 ? [all[0], null, ...all.slice(-3)] : all
+  const network = props.path === NETWORK || !!splitUnc(props.path)
   return (
-    <div className="pathbar" onClick={(e) => e.target === e.currentTarget && props.setEditing(true)} title="Click to type a path (Ctrl+L)">
-      {props.path === NETWORK || splitUnc(props.path) ? (
+    <div className="pathbar" onClick={(e) => e.target === e.currentTarget && props.setEditing(true)} onContextMenu={contextMenu} title="Click to type a path (Ctrl+L)">
+      {network ? (
         <button className="crumb" onClick={() => props.onGo(NETWORK)} aria-label="Network">
           <Network size={14} />
         </button>
@@ -1903,21 +2126,40 @@ function PathBar(props: { path: string; editing: boolean; setEditing(v: boolean)
           <Monitor size={14} />
         </button>
       )}
-      {parts.map((c) => (
-        <span key={c?.path ?? 'more'} className="crumb-wrap">
-          <ChevronRight size={13} className="crumb-sep" />
-          {c ? (
-            <button className="crumb" onClick={() => props.onGo(c.path)}>
-              {c.name}
-            </button>
-          ) : (
-            <button className="crumb" onClick={() => props.setEditing(true)} title={props.path} aria-label="Show full path">
-              …
-            </button>
-          )}
+      {parts.map((c, i) => {
+        // The chevron lists the folders inside the crumb before it (the first: places and drives).
+        const before = c ? all[all.indexOf(c) - 1] : null
+        const dir = i === 0 ? (network ? NETWORK : null) : before?.path ?? null
+        return (
+          <span key={c?.path ?? 'more'} className="crumb-wrap">
+            {c ? (
+              <button className="crumb-sep" aria-label={`Folders in ${before?.name ?? 'This PC'}`} title="Folders here" onClick={(e) => void openFolders(dir === NETWORK ? null : dir, e.currentTarget.getBoundingClientRect())}>
+                <ChevronRight size={13} />
+              </button>
+            ) : (
+              <ChevronRight size={13} className="crumb-sep" />
+            )}
+            {c ? (
+              <button className="crumb" onClick={() => props.onGo(c.path)}>
+                {c.name}
+              </button>
+            ) : (
+              <button className="crumb" onClick={() => props.setEditing(true)} title={props.path} aria-label="Show full path">
+                …
+              </button>
+            )}
+          </span>
+        )
+      })}
+      {all.length > 0 && props.path !== NETWORK && (
+        <span className="crumb-end">
+          <button className="crumb-sep" aria-label="Folders here" title="Folders here" onClick={(e) => void openFolders(props.path, e.currentTarget.getBoundingClientRect())}>
+            <ChevronRight size={13} />
+          </button>
         </span>
-      ))}
+      )}
       <span className="pathbar-fill" onClick={() => props.setEditing(true)} />
+      {menu && <Menu entries={menu.entries} x={menu.x} y={menu.y} label={menu.label} onClose={() => setMenu(null)} />}
     </div>
   )
 }
@@ -1938,13 +2180,15 @@ interface ItemProps {
   onContext(e: React.MouseEvent): void
   onRename(name: string): void
   onDragStart(e: React.DragEvent): void
+  /** A drop would go into this folder. */
+  dropTarget?: boolean
 }
 
-function Item({ entry: e, list, selected, cut, location, match, matchLength = 0, renaming, onMouseDown, onOpen, onContext, onRename, onDragStart }: ItemProps) {
+function Item({ entry: e, list, selected, cut, location, match, matchLength = 0, renaming, onMouseDown, onOpen, onContext, onRename, onDragStart, dropTarget }: ItemProps) {
   const kind = kindOf(e)
   const Icon = KIND_ICON[kind]
   const thumb = !list && (kind === 'image' || kind === 'video' || kind === 'pdf')
-  const cls = `${list ? 'list-row' : 'grid-item'}${selected ? ' selected' : ''}${cut ? ' cut' : ''}${e.hidden ? ' hidden-file' : ''}`
+  const cls = `${list ? 'list-row' : 'grid-item'}${selected ? ' selected' : ''}${dropTarget ? ' drop-target' : ''}${cut ? ' cut' : ''}${e.hidden ? ' hidden-file' : ''}`
 
   const name = renaming ? <RenameBox name={e.name} isDir={e.isDir} onDone={onRename} /> : <span className="item-name">{e.name}</span>
 
@@ -2201,7 +2445,10 @@ type MenuActions = Record<
   | 'openNewWindow'
   | 'openEditor'
   | 'openDefault'
-  | 'showInExplorer'
+  | 'share'
+  | 'shortcut'
+  | 'properties'
+  | 'deleteForever'
   | 'cut'
   | 'copy'
   | 'paste'
@@ -2242,11 +2489,13 @@ interface ContextMenuProps {
   tabs: boolean
   /** Two panes: open in, copy to and move to the other one. */
   split: boolean
+  /** The selection has files (Share attaches files, not folders). */
+  hasFiles: boolean
   onClose(): void
   actions: MenuActions
 }
 
-function ContextMenu({ menu, count, canPaste, archive, editable, hasArchives, searching, tabs, split, onClose, actions }: ContextMenuProps) {
+function ContextMenu({ menu, count, canPaste, archive, editable, hasArchives, searching, tabs, split, hasFiles, onClose, actions }: ContextMenuProps) {
   const t = menu.target
   const archiveName = archive?.split(/[\\/]/).pop() ?? ''
   const stem = (name: string): string => name.replace(/\.(tar\.\w+|[^.]+)$/i, '')
@@ -2259,6 +2508,14 @@ function ContextMenu({ menu, count, canPaste, archive, editable, hasArchives, se
   if (archive && t) {
     // An item inside an archive: open, copy out and extract; ZIP, 7z, TAR and WIM can be changed too.
     entries = [
+      {
+        tools: [
+          { label: 'Copy', icon: Copy, run: actions.copy, keys: 'Ctrl C' },
+          ...(editable && count === 1 ? [{ label: 'Rename', icon: Pencil, run: actions.rename, keys: 'F2' }] : []),
+          ...(editable ? [{ label: 'Delete from archive', icon: Trash2, run: actions.trash, keys: 'Del', danger: true }] : [])
+        ]
+      },
+      null,
       { label: 'Open', icon: t.isDir ? FolderOpen : SquareArrowOutUpRight, run: actions.open, keys: 'Enter' },
       {
         label: 'Open with',
@@ -2270,17 +2527,7 @@ function ContextMenu({ menu, count, canPaste, archive, editable, hasArchives, se
         ]
       },
       null,
-      { label: 'Extract to…', icon: FolderOpen, run: actions.extractTo },
-      null,
-      {
-        tools: [
-          { label: 'Copy', icon: Copy, run: actions.copy, keys: 'Ctrl C' },
-          ...(editable && count === 1 ? [{ label: 'Rename', icon: Pencil, run: actions.rename, keys: 'F2' }] : []),
-          ...(editable ? [{ label: 'Delete from archive', icon: Trash2, run: actions.trash, keys: 'Del', danger: true }] : [])
-        ]
-      },
-      null,
-      { label: `Show ${archiveName} in Windows Explorer`, icon: FolderOpen, run: actions.showInExplorer }
+      { label: 'Extract to…', icon: FolderOpen, run: actions.extractTo }
     ]
   } else if (archive) {
     // The empty space inside an archive.
@@ -2289,7 +2536,7 @@ function ContextMenu({ menu, count, canPaste, archive, editable, hasArchives, se
         ? [
             { label: 'Add files…', icon: FilePlus, run: actions.addFiles },
             { label: 'New folder', icon: FolderPlus, run: actions.newFolder, keys: 'Ctrl Shift N' },
-            canPaste ? { label: 'Paste into archive', icon: ClipboardPaste, run: actions.paste, keys: 'Ctrl V' } : null,
+            ...(canPaste ? [{ label: 'Paste into archive', icon: ClipboardPaste, run: actions.paste, keys: 'Ctrl V' }] : []),
             null
           ]
         : []),
@@ -2301,26 +2548,36 @@ function ContextMenu({ menu, count, canPaste, archive, editable, hasArchives, se
   } else if (t) {
     const oneArchive = count === 1 && !t.isDir && isArchiveName(t.name)
     entries = [
+      {
+        tools: [
+          { label: 'Cut', icon: Scissors, run: actions.cut, keys: 'Ctrl X' },
+          { label: 'Copy', icon: Copy, run: actions.copy, keys: 'Ctrl C' },
+          ...(count === 1 ? [{ label: 'Rename', icon: Pencil, run: actions.rename, keys: 'F2' }] : []),
+          ...(hasFiles ? [{ label: 'Share by e-mail (Elaris)', icon: Share2, run: actions.share }] : []),
+          { label: 'Move to Recycle Bin', icon: Trash2, run: actions.trash, keys: 'Del', danger: true }
+        ]
+      },
+      null,
       { label: 'Open', icon: t.isDir ? FolderOpen : SquareArrowOutUpRight, run: actions.open, keys: 'Enter' },
-      t.isDir && tabs ? { label: 'Open in new tab', icon: Plus, run: actions.openNewTab, keys: 'Middle click' } : null,
-      t.isDir && split ? { label: 'Open in the other pane', icon: ChevronsRight, run: actions.openOtherPane } : null,
-      split ? { label: 'Copy to the other pane', icon: Copy, run: actions.copyOther, keys: 'F5' } : null,
-      split && !archive ? { label: 'Move to the other pane', icon: Scissors, run: actions.moveOther, keys: 'F6' } : null,
-      searching ? { label: 'Open file location', icon: FolderSearch, run: actions.openLocation, keys: 'Ctrl Enter' } : null,
+      ...(t.isDir && tabs ? [{ label: 'Open in new tab', icon: Plus, run: actions.openNewTab, keys: 'Middle click' }] : []),
+      ...(t.isDir && split ? [{ label: 'Open in the other pane', icon: ChevronsRight, run: actions.openOtherPane }] : []),
+      ...(split ? [{ label: 'Copy to the other pane', icon: Copy, run: actions.copyOther, keys: 'F5' }] : []),
+      ...(split && !archive ? [{ label: 'Move to the other pane', icon: Scissors, run: actions.moveOther, keys: 'F6' }] : []),
+      ...(searching ? [{ label: 'Open file location', icon: FolderSearch, run: actions.openLocation, keys: 'Ctrl Enter' }] : []),
       {
         label: 'Open with',
         icon: AppWindow,
         sub: [
-          media ? { label: APPS.player.short, icon: Play, run: actions.openPlayer } : null,
-          image ? { label: APPS.images.short, icon: ImageIcon, run: actions.openLumora } : null,
-          pdf ? { label: APPS.pdf.short, icon: FileText, run: actions.openDocura } : null,
-          pdf ? { label: APPS.browser.short, icon: Globe, run: actions.openAuralis } : null,
-          archiveFile ? { label: APPS.archiver.short, icon: FileArchive, run: actions.openZyvera } : null,
-          !media && !pdf && !image && !archiveFile ? { label: t.isDir ? `${APPS.editor.short} (open folder)` : APPS.editor.short, icon: Code, run: actions.openEditor } : null,
-          t.isDir ? { label: `${APPS.files.short} (new window)`, icon: SquareArrowOutUpRight, run: actions.openNewWindow } : null,
+          ...(media ? [{ label: APPS.player.short, icon: Play, run: actions.openPlayer }] : []),
+          ...(image ? [{ label: APPS.images.short, icon: ImageIcon, run: actions.openLumora }] : []),
+          ...(pdf ? [{ label: APPS.pdf.short, icon: FileText, run: actions.openDocura }] : []),
+          ...(pdf ? [{ label: APPS.browser.short, icon: Globe, run: actions.openAuralis }] : []),
+          ...(archiveFile ? [{ label: APPS.archiver.short, icon: FileArchive, run: actions.openZyvera }] : []),
+          ...(!media && !pdf && !image && !archiveFile ? [{ label: t.isDir ? `${APPS.editor.short} (open folder)` : APPS.editor.short, icon: Code, run: actions.openEditor }] : []),
+          ...(t.isDir ? [{ label: `${APPS.files.short} (new window)`, icon: SquareArrowOutUpRight, run: actions.openNewWindow }] : []),
           null,
-          t.isDir ? null : { label: 'Default app', icon: SquareArrowOutUpRight, run: actions.openDefault },
-          !t.isDir && count === 1 ? { label: 'Choose another app…', icon: AppWindow, run: actions.openWith } : null
+          ...(t.isDir ? [] : [{ label: 'Default app', icon: SquareArrowOutUpRight, run: actions.openDefault }]),
+          ...(!t.isDir && count === 1 ? [{ label: 'Choose another app…', icon: AppWindow, run: actions.openWith }] : [])
         ]
       },
       null,
@@ -2332,7 +2589,7 @@ function ContextMenu({ menu, count, canPaste, archive, editable, hasArchives, se
             ? [
                 { label: oneArchive ? `Extract to “${stem(t.name)}”` : 'Extract each to its own folder', icon: PackageOpen, run: actions.extractHere },
                 { label: 'Extract to…', icon: FolderOpen, run: actions.extractTo },
-                count === 1 ? { label: 'Test archive', icon: ShieldCheck, run: actions.test } : null,
+                ...(count === 1 ? [{ label: 'Test archive', icon: ShieldCheck, run: actions.test }] : []),
                 null
               ]
             : []),
@@ -2341,17 +2598,11 @@ function ContextMenu({ menu, count, canPaste, archive, editable, hasArchives, se
         ]
       },
       null,
-      {
-        tools: [
-          { label: 'Cut', icon: Scissors, run: actions.cut, keys: 'Ctrl X' },
-          { label: 'Copy', icon: Copy, run: actions.copy, keys: 'Ctrl C' },
-          ...(count === 1 ? [{ label: 'Rename', icon: Pencil, run: actions.rename, keys: 'F2' }] : []),
-          { label: 'Move to Recycle Bin', icon: Trash2, run: actions.trash, keys: 'Del', danger: true }
-        ]
-      },
-      null,
+      { label: 'Create shortcut', icon: Forward, run: actions.shortcut },
       { label: 'Copy path', icon: Link, run: actions.copyPath, keys: 'Ctrl Shift C' },
-      { label: 'Show in Windows Explorer', icon: FolderOpen, run: actions.showInExplorer }
+      { label: 'Delete permanently', icon: Trash2, run: actions.deleteForever, keys: 'Shift Del', danger: true },
+      null,
+      { label: 'Properties', icon: Info, run: actions.properties, keys: 'Alt Enter' }
     ]
   } else {
     // Empty space in a folder.
@@ -2365,10 +2616,11 @@ function ContextMenu({ menu, count, canPaste, archive, editable, hasArchives, se
         ]
       },
       null,
-      canPaste ? { label: 'Paste', icon: ClipboardPaste, run: actions.paste, keys: 'Ctrl V' } : null,
+      ...(canPaste ? [{ label: 'Paste', icon: ClipboardPaste, run: actions.paste, keys: 'Ctrl V' }] : []),
       { label: 'Copy folder path', icon: Link, run: actions.copyPath },
       null,
-      { label: 'Refresh', icon: RotateCw, run: actions.refresh, keys: 'F5' }
+      { label: 'Refresh', icon: RotateCw, run: actions.refresh, keys: 'F5' },
+      { label: 'Properties', icon: Info, run: actions.properties }
     ]
   }
 
@@ -2507,8 +2759,44 @@ function TabRow(props: {
 function Sidebar({ places, path, onGo }: { places: Place[]; path: string | null; onGo(p: string): void }) {
   const drives = places.filter((p) => p.kind === 'drive')
   const folders = places.filter((p) => p.kind !== 'drive')
+  const [hint, setHint] = useState<{ x: number; y: number; text: string } | null>(null)
+  const [over, setOver] = useState<HTMLElement | null>(null)
+  const target = (e: React.DragEvent): HTMLElement | null => (e.target as HTMLElement).closest<HTMLElement>('[data-drop]')
+  useEffect(() => {
+    over?.classList.add('drop-target')
+    return () => over?.classList.remove('drop-target')
+  }, [over])
   return (
-    <aside className="files-sidebar">
+    <aside
+      className="files-sidebar"
+      // Drop onto a place or drive: moved on the same drive, copied onto another (Ctrl copies, Shift moves, Alt links).
+      onDragOver={(e) => {
+        const el = target(e)
+        if (!el || !e.dataTransfer.types.includes('Files')) return
+        e.preventDefault()
+        const mode = dropMode(dragSources, el.dataset.drop!, e)
+        e.dataTransfer.dropEffect = mode === 'link' ? 'link' : mode === 'copy' ? 'copy' : 'move'
+        setOver(el)
+        setHint({ x: e.clientX, y: e.clientY, text: `${mode ? DROP_VERB[mode] : 'Drop in'} ${el.dataset.name}` })
+      }}
+      onDragLeave={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+          setOver(null)
+          setHint(null)
+        }
+      }}
+      onDrop={(e) => {
+        const el = target(e)
+        setOver(null)
+        setHint(null)
+        if (!el) return
+        e.preventDefault()
+        const dropped = [...e.dataTransfer.files].map((f) => window.facet.fs.pathForFile(f)).filter(Boolean)
+        dragSources = null
+        if (dropped.length) void dropFiles(dropped, el.dataset.drop!, dropMode(dropped, el.dataset.drop!, e) ?? 'copy')
+      }}
+    >
+      <DropHint hint={hint} />
       {folders.map((p) => (
         <PlaceButton key={p.id} place={p} active={path === p.path} onClick={() => onGo(p.path)} />
       ))}
@@ -2684,6 +2972,7 @@ function VexaWindow() {
             const otherInfo = split ? (info[sides[otherSide].active] ?? null) : null
             return (
               <div key={side} className={`files-side${split && focus === side ? ' focused' : ''}`}>
+                {data.tabs.length > 1 && (
                 <TabRow
                   side={side}
                   data={data}
@@ -2696,6 +2985,7 @@ function VexaWindow() {
                   onMenu={(id, x, y) => setTabMenu({ side, id, x, y })}
                   onToggleSplit={toggleSplit}
                 />
+                )}
                 {data.tabs.map((t) => (
                   <Pane
                     key={t.id}
@@ -2715,6 +3005,7 @@ function VexaWindow() {
                     onInfo={infoFor(t.id)}
                     onActivate={() => focus !== side && update((l) => ({ ...l, focus: side }))}
                     onOpenTab={(p) => openTab(side, p, t.id)}
+                    onToggleSplit={data.tabs.length > 1 || (split && side === 0) ? undefined : toggleSplit}
                     onOpenOther={(p) => {
                       if (split) goTo(sides[otherSide].active, p)
                     }}

@@ -3,8 +3,24 @@
 export const PARTITION = {
   normal: 'persist:browser',
   /** No `persist:` prefix: Electron keeps this session in memory only. */
-  private: 'facet-private'
+  private: 'facet-private',
+  /** Windows set to their own connection. Each road is its own session (Electron routes per session). */
+  direct: 'persist:browser-direct',
+  proxy: 'persist:browser-proxy',
+  /** In memory, like private: nothing a Tor window does is kept. */
+  tor: 'facet-tor'
 } as const
+
+/** Which session a page uses. */
+export type Route = keyof typeof PARTITION
+
+/** How a normal window reaches the web. "default" follows Settings (Windows' proxy, or the one set there). */
+export type Connection = 'default' | 'direct' | 'proxy' | 'tor'
+
+/** Private tabs keep their session (Tor when Settings say so); a normal tab follows its window's connection. */
+export const routeOf = (isPrivate: boolean, c: Connection): Route => (isPrivate ? 'private' : c === 'default' ? 'normal' : c)
+
+export const isRoute = (v: unknown): v is Route => typeof v === 'string' && Object.prototype.hasOwnProperty.call(PARTITION, v)
 
 export type SearchEngineId = 'duckduckgo' | 'google' | 'bing' | 'brave' | 'startpage'
 
@@ -117,6 +133,8 @@ export const BROWSER_IPC = {
   torStatus: 'browser:tor-status',
   torChanged: 'browser:tor-changed',
   torNewCircuits: 'browser:tor-new-circuits',
+  /** A window chose Tor: start it (if it isn't running) for the Tor session. */
+  useTor: 'browser:use-tor',
   /** How a private tab would reach a web address (private tabs may use Tor). */
   proxyCheckPrivate: 'browser:proxy-check-private',
   // main -> renderer
@@ -128,7 +146,7 @@ export const BROWSER_IPC = {
   findInPage: 'browser:find-in-page'
 } as const
 
-export type DownloadAction = 'cancel' | 'pause' | 'resume' | 'open' | 'show' | 'remove'
+export type DownloadAction = 'cancel' | 'pause' | 'resume' | 'open' | 'remove'
 
 /** Turns what the user typed into a URL: an address if it looks like one, otherwise a search. */
 export function toUrl(input: string, engine: SearchEngineId): string {

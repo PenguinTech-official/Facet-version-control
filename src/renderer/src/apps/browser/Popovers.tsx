@@ -1,7 +1,9 @@
 import type React from 'react'
 import { useEffect, useRef, useState } from 'react'
-import { Download, File, FolderOpen, Pause, Play, Shield, ShieldOff, Trash2, X } from 'lucide-react'
+import { Check, Download, File, FolderOpen, Globe, Layers, LoaderCircle, MoveRight, Network, Pause, Play, Shield, ShieldOff, Trash2, X } from 'lucide-react'
+import type { Connection } from '@shared/browser'
 import { useStore } from '../../store'
+import { torLabel, useTorStatus } from './useTor'
 import { formatBytes, useDownloads } from './downloadsStore'
 
 /** A toolbar button with a popover. Closes on outside click, Escape, or when focus moves into the web page. */
@@ -100,6 +102,72 @@ export function ShieldButton({ url, blocked, onReload }: { url: string; blocked:
   )
 }
 
+const ROADS: { id: Connection; label: string; icon: typeof Globe }[] = [
+  { id: 'default', label: 'As in Settings', icon: Globe },
+  { id: 'direct', label: 'Directly', icon: MoveRight },
+  { id: 'proxy', label: 'Through the proxy', icon: Network },
+  { id: 'tor', label: 'Through Tor', icon: Layers }
+]
+
+/** How this window reaches the web: as Settings say, directly, through the proxy, or through Tor. */
+export function ConnectionButton() {
+  const [open, setOpen] = useState(false)
+  const [starting, setStarting] = useState(false)
+  const connection = useStore((s) => s.connection)
+  const setConnection = useStore((s) => s.setConnection)
+  const settings = useStore((s) => s.settings)
+  const tor = useTorStatus()
+  const proxy = settings.proxyHost && settings.proxyPort ? `${settings.proxyScheme.toUpperCase()} ${settings.proxyHost}:${settings.proxyPort}` : ''
+  const asSettings = settings.proxyMode === 'manual' ? 'your proxy, with its site rules' : settings.proxyMode === 'direct' ? 'no proxy' : "Windows' proxy setting"
+
+  const detail = (id: Connection): string =>
+    id === 'default' ? `Now: ${asSettings}` : id === 'direct' ? 'No proxy for any site' : id === 'proxy' ? proxy || 'Set up a proxy in Settings first' : torLabel(tor)
+
+  const choose = async (id: Connection): Promise<void> => {
+    if (id === connection) return setOpen(false)
+    setOpen(false)
+    if (id === 'tor' && tor.state !== 'ready') {
+      // Tor first, so the window's pages never try to load before it's connected.
+      setStarting(true)
+      await window.facet.browser.useTor().catch(() => undefined)
+      setStarting(false)
+    }
+    setConnection(id)
+  }
+
+  const road = ROADS.find((r) => r.id === connection)!
+  const Icon = starting ? LoaderCircle : road.icon
+  const short: Record<Connection, string> = { default: '', direct: 'Direct', proxy: 'Proxy', tor: 'Tor' }
+  const torDown = connection === 'tor' && tor.state !== 'ready'
+  const label = starting || (torDown && tor.state === 'starting') ? `Tor ${tor.progress}%` : torDown ? 'Tor offline' : short[connection]
+  return (
+    <PopoverButton
+      open={open}
+      setOpen={setOpen}
+      label={`This window connects ${connection === 'default' ? 'as Settings say' : road.label.toLowerCase()}`}
+      className={`connection${connection !== 'default' || starting ? ` on ${connection}` : ''}`}
+      icon={<Icon size={15} className={starting ? 'spin' : undefined} />}
+      badge={label ? <span className="connection-label">{label}</span> : null}
+    >
+      <div className="popover-head">
+        <div className="popover-title">This window connects</div>
+        <div className="setting-hint">New windows start as Settings say.</div>
+      </div>
+      {ROADS.map((r) => (
+        <button key={r.id} className={`popover-row${r.id === connection ? ' on' : ''}`} disabled={r.id === 'proxy' && !proxy} onClick={() => void choose(r.id)}>
+          <r.icon size={15} />
+          <span className="popover-row-text">
+            <span>{r.label}</span>
+            <span className="setting-hint">{detail(r.id)}</span>
+          </span>
+          {r.id === connection && <Check size={15} />}
+        </button>
+      ))}
+      <p className="setting-hint popover-foot">Each road keeps its own sign-ins and cookies. A Tor window keeps nothing after it closes.</p>
+    </PopoverButton>
+  )
+}
+
 export function DownloadsButton({ forceOpen, onClosed }: { forceOpen: boolean; onClosed(): void }) {
   const items = useDownloads((s) => s.items)
   const unseen = useDownloads((s) => s.unseen)
@@ -187,7 +255,7 @@ export function DownloadsButton({ forceOpen, onClosed }: { forceOpen: boolean; o
                 ) : (
                   <>
                     {d.state === 'completed' && (
-                      <button className="icon-btn" aria-label="Show in folder" title="Show in folder" onClick={() => window.facet.browser.downloadAction(d.id, 'show')}>
+                      <button className="icon-btn" aria-label="Show in Vexa" title="Show in Vexa" onClick={() => window.facet.openApp('files', [d.path.slice(0, Math.max(d.path.lastIndexOf('/'), d.path.lastIndexOf(String.fromCharCode(92))))])}>
                         <FolderOpen size={14} />
                       </button>
                     )}

@@ -2,7 +2,7 @@ import type React from 'react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { WebviewTag } from 'electron'
 import { ArrowLeft, ArrowRight, ChevronDown, ChevronUp, RotateCw, TriangleAlert, X } from 'lucide-react'
-import { PARTITION } from '@shared/browser'
+import { PARTITION, routeOf } from '@shared/browser'
 import { moduleKeys } from '../../hooks/useShortcuts'
 import { useStore } from '../../store'
 
@@ -12,7 +12,7 @@ interface ModuleProps {
 }
 import { Omnibox } from './Omnibox'
 import { usePageEvents, useBookmarks } from './pageEvents'
-import { DownloadsButton, ShieldButton } from './Popovers'
+import { ConnectionButton, DownloadsButton, ShieldButton } from './Popovers'
 import { StartPage } from './StartPage'
 
 const ZOOM_STEPS = [0.33, 0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3]
@@ -31,6 +31,9 @@ export default function BrowserModule({ tabId, active }: ModuleProps) {
   const sleepMin = useStore((s) => s.settings.sleepTabsMin)
   const setTabMeta = useStore((s) => s.setTabMeta)
   const isPrivate = tab?.private === true
+  const connection = useStore((s) => s.connection)
+  /** The session this tab uses: private, or the window's connection (Settings' road, direct, proxy, Tor). */
+  const route = routeOf(isPrivate, connection)
 
   const [src, setSrc] = useState(tab?.url ?? '') // address the <webview> is created with
   const [url, setUrl] = useState(tab?.url ?? '') // address currently shown
@@ -119,7 +122,8 @@ export default function BrowserModule({ tabId, active }: ModuleProps) {
       }
     }
     const record = (extra: { title?: string; favicon?: string } = {}): void => {
-      if (isPrivate) return
+      // Private tabs and Tor windows leave no history.
+      if (isPrivate || route === 'tor') return
       const u = view.getURL()
       if (!/^https?:/.test(u)) return
       window.facet.browser.addVisit({ url: u, title: extra.title ?? view.getTitle(), favicon: extra.favicon ?? faviconRef.current })
@@ -166,7 +170,7 @@ export default function BrowserModule({ tabId, active }: ModuleProps) {
       'page-favicon-updated': (e: { favicons: string[] }) => {
         const first = e.favicons[0]
         if (!first) return
-        window.facet.browser.favicon(first, isPrivate).then((icon) => {
+        window.facet.browser.favicon(first, route).then((icon) => {
           if (!icon) return
           faviconRef.current = icon
           setTabMeta(tabId, { favicon: icon })
@@ -190,7 +194,17 @@ export default function BrowserModule({ tabId, active }: ModuleProps) {
     return () => {
       for (const [name, fn] of Object.entries(handlers)) view.removeEventListener(name, fn as EventListener)
     }
-  }, [view, tabId, isPrivate, setTabMeta])
+  }, [view, tabId, isPrivate, route, setTabMeta])
+
+  // The window switched its connection: the page opens again in that road's session.
+  const shownRoute = useRef(route)
+  useEffect(() => {
+    if (route === shownRoute.current) return
+    shownRoute.current = route
+    if (/^https?:/.test(urlRef.current)) setSrc(urlRef.current)
+    setReady(false)
+    setError(null)
+  }, [route])
 
   // Mute from the rail or the tab's menu.
   const muted = tab?.muted === true
@@ -332,6 +346,7 @@ export default function BrowserModule({ tabId, active }: ModuleProps) {
           onResetZoom={() => setZoomLevel(1)}
         />
 
+        {!isPrivate && <ConnectionButton />}
         <ShieldButton url={url} blocked={blocked} onReload={() => reload()} />
         {active && <DownloadsButton forceOpen={downloadsOpen} onClosed={() => setDownloadsOpen(false)} />}
       </div>
@@ -354,7 +369,7 @@ export default function BrowserModule({ tabId, active }: ModuleProps) {
 
       <div className="browser-page">
         {showPage ? (
-          <webview ref={setView as unknown as React.Ref<HTMLElement>} src={src} partition={isPrivate ? PARTITION.private : PARTITION.normal} className="webview" {...({ allowpopups: "true" } as object)} />
+          <webview key={route} ref={setView as unknown as React.Ref<HTMLElement>} src={src} partition={PARTITION[route]} className="webview" {...({ allowpopups: 'true' } as object)} />
         ) : asleep ? (
           <div className="page-message">This tab is asleep to save memory.</div>
         ) : (

@@ -25,6 +25,7 @@ import {
 } from 'lucide-react'
 import { AppIcon } from '../../components/AppIcon'
 import { Menu, type MenuEntry } from '../../components/Menu'
+import { toUrl } from '@shared/browser'
 import { SPACE_COLORS, useStore, type Tab, type TabGroup } from '../../store'
 
 export type RailPanel = 'history' | 'bookmarks' | null
@@ -57,6 +58,8 @@ export function Rail({ panel, setPanel }: { panel: RailPanel; setPanel(p: RailPa
   const [dropOn, setDropOn] = useState<string | null>(null)
   const [menu, setMenu] = useState<MenuState | null>(null)
   const [renaming, setRenaming] = useState<string | null>(null)
+  /** Text or a link dragged over the rail (from a page or another app): dropping it opens a new tab. */
+  const [textOver, setTextOver] = useState(false)
 
   const pinned = tabs.filter((t) => t.pinned)
   const loose = tabs.filter((t) => !t.pinned && !t.groupId)
@@ -155,11 +158,10 @@ export function Rail({ panel, setPanel }: { panel: RailPanel; setPanel(p: RailPa
           {tab.muted ? <VolumeX size={13} /> : <Volume2 size={13} />}
         </button>
       )}
-      {!collapsed && (
-        <button className="rail-tab-close" aria-label={`Close ${tab.title}`} onMouseDown={(e) => e.stopPropagation()} onClick={() => s.closeTab(tab.id)}>
-          <X size={13} />
-        </button>
-      )}
+      {/* Collapsed: a small badge on the icon's corner, shown on hover. */}
+      <button className="rail-tab-close" aria-label={`Close ${tab.title}`} title="Close (Ctrl+W)" onMouseDown={(e) => e.stopPropagation()} onClick={() => s.closeTab(tab.id)}>
+        <X size={collapsed ? 10 : 13} />
+      </button>
     </div>
   )
 
@@ -180,7 +182,30 @@ export function Rail({ panel, setPanel }: { panel: RailPanel; setPanel(p: RailPa
         </button>
       </div>
 
-      <div className="rail-scroll" role="tablist" aria-orientation="vertical" onDoubleClick={(e) => e.target === e.currentTarget && s.openTab()}>
+      <div
+        className={`rail-scroll${textOver ? ' drop-text' : ''}`}
+        role="tablist"
+        aria-orientation="vertical"
+        onDoubleClick={(e) => e.target === e.currentTarget && s.openTab()}
+        onDragOver={(e) => {
+          if (dragId || !(e.dataTransfer.types.includes('text/plain') || e.dataTransfer.types.includes('text/uri-list'))) return
+          e.preventDefault()
+          e.dataTransfer.dropEffect = 'copy'
+          setTextOver(true)
+        }}
+        onDragLeave={(e) => !e.currentTarget.contains(e.relatedTarget as Node | null) && setTextOver(false)}
+        onDrop={(e) => {
+          setTextOver(false)
+          if (dragId) return
+          const link = e.dataTransfer.getData('text/uri-list').split(/\r?\n/).find((l) => l && !l.startsWith('#'))
+          const text = (link || e.dataTransfer.getData('text/plain')).trim().slice(0, 2000)
+          if (!text) return
+          e.preventDefault()
+          // A link opens; other text is searched with your search engine.
+          s.openTab({ url: toUrl(text, s.settings.searchEngine), groupId: undefined })
+        }}
+      >
+        {textOver && <div className="rail-drop-hint">{collapsed ? <Plus size={15} /> : 'Drop to search in a new tab'}</div>}
         <div
           className={`rail-pinned${pinned.length ? '' : ' empty'}${dropOn === 'pinned' ? ' drop' : ''}`}
           {...dragProps('pinned', () => !tabs.find((t) => t.id === dragId)?.pinned && s.togglePin(dragId!))}
@@ -286,7 +311,7 @@ export function Rail({ panel, setPanel }: { panel: RailPanel; setPanel(p: RailPa
         <button className="icon-btn" title="Reopen closed tab (Ctrl+Shift+T)" aria-label="Reopen closed tab" disabled={!closedCount} onClick={() => s.reopenClosed()}>
           <RotateCcw size={16} />
         </button>
-        <button className="icon-btn" title="New private tab (Ctrl+Shift+N)" aria-label="New private tab" onClick={() => s.openTab({ private: true, groupId: undefined })}>
+        <button className="icon-btn" title="New private window (Ctrl+Shift+N)" aria-label="New private window" onClick={() => window.facet.openWindow('private')}>
           <VenetianMask size={16} />
         </button>
       </div>

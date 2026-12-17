@@ -1,6 +1,6 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import { IPC, type AppId, type LaunchInfo, type Settings, type WindowControl } from '@shared/types'
-import { FS_IPC, type FileEntry, type FileStat, type ListResult, type OpResult, type Place } from '@shared/fs'
+import { FS_IPC, type FileEntry, type FileStat, type ListResult, type OpResult, type Place, type Properties, type ShellDialog } from '@shared/fs'
 import { ARCHIVE_IPC, type ArchiveProgress, type CreateOptions } from '@shared/archive'
 import { SEARCH_IPC, type SearchEvent, type SearchRequest } from '@shared/search'
 import { OFFICE_IPC, type ContentEvent, type ContentRequest, type OfficePreview } from '@shared/office'
@@ -23,7 +23,9 @@ import {
   type OpenTabRequest,
   type PermissionRequest,
   type Suggestion,
-  type SavedSession, type TorStatus
+  type Route,
+  type SavedSession,
+  type TorStatus
 } from '@shared/browser'
 
 /** Subscribes to a main-process event; returns an unsubscribe function. */
@@ -56,7 +58,8 @@ const api = {
   setSettings: (patch: Partial<Settings>): Promise<Settings> => ipcRenderer.invoke(IPC.setSettings, patch),
   onSettingsChanged: (cb: (s: Settings) => void) => on(IPC.settingsChanged, cb),
   /** New window of this app. */
-  openWindow: (): void => ipcRenderer.send(IPC.openWindow),
+  /** A new window of this app; Auralis: 'private' for a private window, with a link to open. */
+  openWindow: (kind?: 'private', url?: string): void => ipcRenderer.send(IPC.openWindow, kind, url),
   /** Opens another Facet app (or this one), optionally with files. */
   openApp: (id: AppId, files: string[] = []): void => ipcRenderer.send(IPC.openApp, id, files),
   /** Files sent to this window after it opened (e.g. double-clicked while the app was running). */
@@ -103,8 +106,17 @@ const api = {
     places: (): Promise<Place[]> => ipcRenderer.invoke(FS_IPC.places),
     /** Opens with the default program; resolves to an error message or null. */
     open: (path: string): Promise<string | null> => ipcRenderer.invoke(FS_IPC.open, path),
-    showInFolder: (path: string): void => ipcRenderer.send(FS_IPC.showInFolder, path),
     trash: (paths: string[]): Promise<OpResult> => ipcRenderer.invoke(FS_IPC.trash, paths),
+    /** Shift+Delete: gone for good, skipping what's in use. */
+    deleteForever: (paths: string[]): Promise<OpResult> => ipcRenderer.invoke(FS_IPC.deleteForever, paths),
+    properties: (path: string): Promise<Properties | null> => ipcRenderer.invoke(FS_IPC.properties, path),
+    setAttributes: (path: string, change: { readOnly?: boolean; hidden?: boolean }): Promise<OpResult> => ipcRenderer.invoke(FS_IPC.setAttributes, path, change),
+    /** "X - Shortcut.lnk" next to each item, or in dir. */
+    shortcut: (paths: string[], dir?: string): Promise<OpResult> => ipcRenderer.invoke(FS_IPC.shortcut, paths, dir),
+    /** A typed address with %variables%, shell: names or ~ expanded; null if it had none. */
+    resolve: (input: string): Promise<string | null> => ipcRenderer.invoke(FS_IPC.resolve, input),
+    /** Windows' own Format or Properties dialog. */
+    shellDialog: (kind: ShellDialog, path: string): void => ipcRenderer.send(FS_IPC.shellDialog, kind, path),
     rename: (path: string, name: string): Promise<OpResult> => ipcRenderer.invoke(FS_IPC.rename, path, name),
     mkdir: (dir: string, name: string): Promise<OpResult> => ipcRenderer.invoke(FS_IPC.mkdir, dir, name),
     newFile: (dir: string, name: string): Promise<OpResult> => ipcRenderer.invoke(FS_IPC.newFile, dir, name),
@@ -290,7 +302,8 @@ const api = {
     toggleBookmark: (v: { url: string; title: string; favicon?: string }): Promise<boolean> =>
       ipcRenderer.invoke(BROWSER_IPC.toggleBookmark, v),
     onBookmarksChanged: (cb: (list: Bookmark[]) => void) => on(BROWSER_IPC.bookmarksChanged, cb),
-    favicon: (url: string, isPrivate: boolean): Promise<string | null> => ipcRenderer.invoke(BROWSER_IPC.favicon, url, isPrivate),
+    /** route: the tab's session, so the icon comes the same way as the page (Tor, the proxy...). */
+    favicon: (url: string, route: Route): Promise<string | null> => ipcRenderer.invoke(BROWSER_IPC.favicon, url, route),
     clearData: (): Promise<void> => ipcRenderer.invoke(BROWSER_IPC.clearData),
     history: (query: string, limit = 300): Promise<HistoryEntry[]> => ipcRenderer.invoke(BROWSER_IPC.history, query, limit),
     removeHistory: (url: string): void => ipcRenderer.send(BROWSER_IPC.historyRemove, url),
@@ -301,6 +314,8 @@ const api = {
     proxyCheckPrivate: (url: string): Promise<string> => ipcRenderer.invoke(BROWSER_IPC.proxyCheckPrivate, url),
     torStatus: (): Promise<TorStatus> => ipcRenderer.invoke(BROWSER_IPC.torStatus),
     torNewCircuits: (): Promise<void> => ipcRenderer.invoke(BROWSER_IPC.torNewCircuits),
+    /** This window chose Tor: start it if it isn't running. */
+    useTor: (): Promise<void> => ipcRenderer.invoke(BROWSER_IPC.useTor),
     onTorStatus: (cb: (s: TorStatus) => void) => on(BROWSER_IPC.torChanged, cb),
     downloads: (): Promise<DownloadItem[]> => ipcRenderer.invoke(BROWSER_IPC.downloads),
     downloadAction: (id: string, action: DownloadAction): void => ipcRenderer.send(BROWSER_IPC.downloadAction, id, action),

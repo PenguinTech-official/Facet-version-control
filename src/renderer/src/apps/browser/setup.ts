@@ -1,5 +1,5 @@
 import type { SavedSession } from '@shared/browser'
-import { useStore } from '../../store'
+import { useStore, type ClosedTab } from '../../store'
 import { startDownloadsSync } from './downloadsStore'
 import { startPageEventsSync } from './pageEvents'
 
@@ -39,13 +39,39 @@ function startSessionSave(): void {
   window.addEventListener('beforeunload', save)
 }
 
+const CLOSED_KEY = 'facet.auralis.closed'
+
+/** Ctrl Shift T works after a restart too, as in Firefox (normal tabs only; private ones are never listed). */
+function keepClosedTabs(): void {
+  try {
+    const saved = JSON.parse(localStorage.getItem(CLOSED_KEY) ?? '[]') as unknown
+    if (Array.isArray(saved)) {
+      const closed = saved
+        .filter((c): c is ClosedTab => !!c && typeof c === 'object' && typeof c.url === 'string' && /^https?:/.test(c.url) && typeof c.title === 'string')
+        .slice(0, 25)
+        .map((c) => ({ url: c.url, title: c.title, favicon: typeof c.favicon === 'string' ? c.favicon : undefined, pinned: c.pinned === true }))
+      useStore.setState({ closed })
+    }
+  } catch {
+    /* a damaged list: start empty */
+  }
+  useStore.subscribe((s, prev) => {
+    if (s.closed !== prev.closed) localStorage.setItem(CLOSED_KEY, JSON.stringify(s.closed))
+  })
+}
+
 /** Connects a Browser window to the main process before the UI renders. */
 export async function setupBrowserWindow(): Promise<void> {
   // Shortcuts pressed inside a web page come back from the main process; replay them here.
   window.facet.onForwardedKey((k) => window.dispatchEvent(new KeyboardEvent('keydown', { ...k, bubbles: true, cancelable: true })))
 
-  // Links a page wants opened in a new tab.
-  window.facet.browser.onOpenTab((req) => useStore.getState().openTab({ url: req.url, private: req.private, background: req.background }))
+  const { privateWindow } = useStore.getState()
+
+  // Links a page wants opened in a new tab; "Open link in private window" from a normal window opens one.
+  window.facet.browser.onOpenTab((req) => {
+    if (req.private && !privateWindow) window.facet.openWindow('private', req.url)
+    else useStore.getState().openTab({ url: req.url, background: req.background })
+  })
 
   // Links passed on the command line or from other Facet apps.
   const open = (files: string[]): void => {
@@ -54,7 +80,8 @@ export async function setupBrowserWindow(): Promise<void> {
   window.facet.onOpenFiles(open)
 
   // The first window of a start continues where you left off (restored tabs load when you open them).
-  const session = await window.facet.browser.takeSession().catch(() => null)
+  // A private window keeps nothing and restores nothing.
+  const session = privateWindow ? null : await window.facet.browser.takeSession().catch(() => null)
   if (session?.tabs.length) useStore.getState().restore(session.tabs, session.groups, session.active)
 
   // Started with a link (another app opened one, such as a sign-in page): show it, in place of the blank tab.
@@ -64,7 +91,10 @@ export async function setupBrowserWindow(): Promise<void> {
     open(launch.files)
     if (blank) useStore.setState((s) => ({ tabs: s.tabs.filter((t) => t !== blank) }))
   }
-  startSessionSave()
+  if (!privateWindow) {
+    startSessionSave()
+    keepClosedTabs()
+  }
 
   startDownloadsSync()
   startPageEventsSync()

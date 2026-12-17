@@ -2,7 +2,7 @@ import { app, BrowserWindow, ipcMain, Menu, nativeTheme, protocol, screen, shell
 import { spawn } from 'node:child_process'
 import { copyFileSync, existsSync, statSync } from 'node:fs'
 import { join } from 'node:path'
-import { APPS, IPC, isAppId, type AppId, type LaunchInfo, type WindowControl } from '@shared/types'
+import { APPS, IPC, isAppId, type AppId, type LaunchInfo, type WindowControl, type WindowView } from '@shared/types'
 import { iconFile } from './icons'
 import { JsonFile } from './jsonFile'
 import { parseArgs } from './launch'
@@ -47,7 +47,7 @@ const isFolder = (p: string): boolean => {
 
 const launchFiles = new Map<number, string[]>()
 /** Which Hub page a window shows. */
-const views = new Map<number, 'flyout' | 'settings'>()
+const views = new Map<number, WindowView>()
 let hubSettings: BrowserWindow | null = null
 let hubShow: ((near: null) => void) | null = null
 /** Windows whose page has unsaved work (see IPC.setCloseGuard). */
@@ -60,6 +60,9 @@ function appCommand(id: AppId): { exe: string; args: string[] } {
 
 // Must happen before the app is ready: identity and data folder.
 app.setName(info.name)
+// Development only: FACET_DEV_APPDATA puts every Facet folder somewhere else (Electron asks Windows for AppData and
+// ignores the APPDATA variable), so a test run never touches your own profile or its single-instance lock.
+if (!app.isPackaged && process.env.FACET_DEV_APPDATA) app.setPath('appData', process.env.FACET_DEV_APPDATA)
 app.setPath('userData', join(app.getPath('appData'), 'Facet', appId))
 // Lets <video> stream local files through facet-media:// with seeking.
 protocol.registerSchemesAsPrivileged([
@@ -152,7 +155,7 @@ function openHubSettings(): void {
 }
 
 /** Loads the UI into a window (the Hub tells it which page). */
-function loadUi(win: BrowserWindow, view?: 'flyout' | 'settings'): void {
+function loadUi(win: BrowserWindow, view?: WindowView): void {
   const id = win.webContents.id
   if (view) views.set(id, view)
   win.on('closed', () => views.delete(id))
@@ -160,7 +163,7 @@ function loadUi(win: BrowserWindow, view?: 'flyout' | 'settings'): void {
   else win.loadFile(join(__dirname, '../renderer/index.html'))
 }
 
-function createWindow(files: string[], view?: 'settings'): BrowserWindow {
+function createWindow(files: string[], view?: 'settings' | 'private'): BrowserWindow {
   const settings = getSettings()
   const dark = isDark()
   const saved = BrowserWindow.getAllWindows().length === 0 ? settings.windowBounds[appId] : undefined
@@ -312,7 +315,11 @@ function registerIpc(): void {
   }))
   ipcMain.handle(IPC.getSettings, () => getSettings())
   ipcMain.handle(IPC.setSettings, (_e, patch: unknown) => updateSettings(patch))
-  ipcMain.on(IPC.openWindow, () => createWindow([]))
+  // Auralis: a private window (every tab private), optionally opening a link.
+  ipcMain.on(IPC.openWindow, (_e, kind: unknown, url: unknown) => {
+    const link = typeof url === 'string' && /^https?:\/\//i.test(url) && url.length < 4096 ? [url] : []
+    createWindow(link, kind === 'private' && appId === 'browser' ? 'private' : undefined)
+  })
   ipcMain.on(IPC.openApp, (_e, id: unknown, files: unknown) => {
     if (!isAppId(id)) return
     const list = Array.isArray(files) ? files.filter((f): f is string => typeof f === 'string' && f.length < 4096).slice(0, 500) : []
