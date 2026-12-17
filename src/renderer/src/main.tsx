@@ -10,7 +10,7 @@ async function start(): Promise<void> {
   useStore.getState().init(launch, settings)
   window.facet.onSettingsChanged((s) => useStore.getState().setSettings(s))
 
-  if (launch.app === 'browser') (await import('./apps/browser/setup')).setupBrowserWindow()
+  if (launch.app === 'browser') await (await import('./apps/browser/setup')).setupBrowserWindow()
 
   createRoot(document.getElementById('root')!).render(
     <StrictMode>

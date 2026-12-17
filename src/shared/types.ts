@@ -79,6 +79,10 @@ export interface Settings {
   secureDns: boolean
   /** Unloads background browser tabs after this many minutes (0 = never). */
   sleepTabsMin: number
+  /** Open the tabs from last time when Auralis starts. */
+  browserRestore: boolean
+  /** The tab rail shows icons only. */
+  browserRailCollapsed: boolean
 
   // ----- Player -----
   /** Continue videos where you left off. */
@@ -114,6 +118,8 @@ export const DEFAULT_SETTINGS: Settings = {
   gpc: true,
   secureDns: true,
   sleepTabsMin: 15,
+  browserRestore: true,
+  browserRailCollapsed: false,
   playerResume: true,
   playerVolume: 1,
   playerAutoSubtitles: true,

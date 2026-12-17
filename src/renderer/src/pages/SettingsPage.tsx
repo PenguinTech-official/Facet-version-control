@@ -227,6 +227,9 @@ function BrowserSettings() {
             options={(Object.keys(SEARCH_ENGINES) as SearchEngineId[]).map((id) => ({ value: id, label: SEARCH_ENGINES[id].name }))}
           />
         </Row>
+        <Row label="Continue where you left off" hint="Opens your tabs and spaces from last time when Auralis starts. Private tabs are never kept.">
+          <Toggle label="Continue where you left off" value={settings.browserRestore} onChange={set('browserRestore')} />
+        </Row>
         <Row label="Put background tabs to sleep" hint="Unloads tabs you haven't looked at in a while to free memory. Tabs playing sound and private tabs stay awake.">
           <Select
             aria-label="Put background tabs to sleep"

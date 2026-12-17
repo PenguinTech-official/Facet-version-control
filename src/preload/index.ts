@@ -20,7 +20,8 @@ import {
   type HistoryEntry,
   type OpenTabRequest,
   type PermissionRequest,
-  type Suggestion
+  type Suggestion,
+  type SavedSession
 } from '@shared/browser'
 
 /** Subscribes to a main-process event; returns an unsubscribe function. */
@@ -260,6 +261,11 @@ const api = {
     onBookmarksChanged: (cb: (list: Bookmark[]) => void) => on(BROWSER_IPC.bookmarksChanged, cb),
     favicon: (url: string, isPrivate: boolean): Promise<string | null> => ipcRenderer.invoke(BROWSER_IPC.favicon, url, isPrivate),
     clearData: (): Promise<void> => ipcRenderer.invoke(BROWSER_IPC.clearData),
+    history: (query: string, limit = 300): Promise<HistoryEntry[]> => ipcRenderer.invoke(BROWSER_IPC.history, query, limit),
+    removeHistory: (url: string): void => ipcRenderer.send(BROWSER_IPC.historyRemove, url),
+    clearHistory: (): Promise<void> => ipcRenderer.invoke(BROWSER_IPC.historyClear),
+    takeSession: (): Promise<SavedSession | null> => ipcRenderer.invoke(BROWSER_IPC.sessionTake),
+    saveSession: (s: SavedSession): void => ipcRenderer.send(BROWSER_IPC.sessionSave, s),
     downloads: (): Promise<DownloadItem[]> => ipcRenderer.invoke(BROWSER_IPC.downloads),
     downloadAction: (id: string, action: DownloadAction): void => ipcRenderer.send(BROWSER_IPC.downloadAction, id, action),
     onDownloadUpdated: (cb: (d: DownloadItem | (Omit<DownloadItem, 'state'> & { state: 'removed' })) => void) =>

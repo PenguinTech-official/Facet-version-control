@@ -39,7 +39,7 @@ export default function BrowserModule({ tabId, active }: ModuleProps) {
   const [wcId, setWcId] = useState<number | null>(null)
   const [nav, setNav] = useState({ back: false, forward: false })
   const [loading, setLoading] = useState(false)
-  const [asleep, setAsleep] = useState(false)
+  const [asleep, setAsleep] = useState(tab?.asleep === true) // restored tabs start unloaded
   const [error, setError] = useState<{ code: number; text: string; url: string } | null>(null)
   const [crashed, setCrashed] = useState(false)
   const [hoverUrl, setHoverUrl] = useState('')
@@ -143,6 +143,7 @@ export default function BrowserModule({ tabId, active }: ModuleProps) {
       'did-navigate': (e: { url: string }) => {
         const prevHost = hostOf(urlRef.current)
         setUrl(e.url)
+        setTabMeta(tabId, { current: e.url })
         setError(null)
         updateNav()
         if (hostOf(e.url) !== prevHost) {
@@ -154,6 +155,7 @@ export default function BrowserModule({ tabId, active }: ModuleProps) {
       'did-navigate-in-page': (e: { url: string; isMainFrame: boolean }) => {
         if (!e.isMainFrame) return
         setUrl(e.url)
+        setTabMeta(tabId, { current: e.url })
         updateNav()
         record()
       },
@@ -176,6 +178,8 @@ export default function BrowserModule({ tabId, active }: ModuleProps) {
         if (e.isMainFrame && e.errorCode !== -3) setError({ code: e.errorCode, text: e.errorDescription, url: e.validatedURL })
       },
       'render-process-gone': () => setCrashed(true),
+      'media-started-playing': () => setTabMeta(tabId, { audible: true }),
+      'media-paused': () => setTabMeta(tabId, { audible: false }),
       'update-target-url': (e: { url: string }) => setHoverUrl(e.url),
       'found-in-page': (e: { result: { activeMatchOrdinal: number; matches: number } }) =>
         setFind((f) => ({ ...f, active: e.result.activeMatchOrdinal, total: e.result.matches })),
@@ -187,6 +191,12 @@ export default function BrowserModule({ tabId, active }: ModuleProps) {
       for (const [name, fn] of Object.entries(handlers)) view.removeEventListener(name, fn as EventListener)
     }
   }, [view, tabId, isPrivate, setTabMeta])
+
+  // Mute from the rail or the tab's menu.
+  const muted = tab?.muted === true
+  useEffect(() => {
+    if (view && ready) view.setAudioMuted(muted)
+  }, [view, ready, muted])
 
   // Keep zoom when the page changes.
   useEffect(() => {

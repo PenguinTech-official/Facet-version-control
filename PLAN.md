@@ -197,6 +197,17 @@ Measured with a 20,200-item folder:
   with a local feed (FACET_UPDATE_TEST_URL): prompt, Later, Settings check, download, install, Devora reopened.
   No release published yet; code signing skipped for now.
 
+### Auralis redesign (option A: side rail) and Vexa upgrades (in progress)
+- Fixed: a link opened by another app while Auralis was closed showed a blank tab (the launch link was ignored).
+- Rail (Rail.tsx) with pinned icons, spaces (store.groups; the tab list is kept in rail order), drag to move, a tab
+  menu, mute (webview.setAudioMuted; audible from media-started-playing/paused), Ctrl Shift T (store.closed).
+- History and bookmarks panels (Library.tsx; browser:history / history-remove / history-clear).
+- Session: main/browser/session.ts keeps session.json; the first window of a start takes it (restored tabs start
+  asleep); every window saves 0.8 s after a change. Setting browserRestore.
+- Known: launching with two links in one command (rare: Windows passes one link per launch) exits before the
+  running Auralis gets them; one link per launch works.
+- Next: proxy and Tor for Auralis; Vexa tabs and dual pane; Office/font previews, search filters, content search.
+
 ### Version 0.2.0 ✅ (13 Dec 2026)
 Each step was shown as a mockup first and built after the user picked an option.
 1. **Vexa interface**: a progress panel above the status bar (option A) for copy, move, Recycle Bin and archive jobs

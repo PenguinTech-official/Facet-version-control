@@ -42,6 +42,22 @@ export interface Suggestion {
   kind: 'bookmark' | 'history'
 }
 
+/** A tab in the saved session (private tabs are never saved). */
+export interface SavedTab {
+  url: string
+  title: string
+  favicon?: string
+  pinned?: boolean
+  muted?: boolean
+  groupId?: string
+}
+
+export interface SavedSession {
+  tabs: SavedTab[]
+  groups: { id: string; name: string; color: string; collapsed?: boolean }[]
+  active: number
+}
+
 export type DownloadState = 'progressing' | 'completed' | 'cancelled' | 'interrupted' | 'paused'
 
 export interface DownloadItem {
@@ -82,6 +98,12 @@ export const BROWSER_IPC = {
   downloadAction: 'browser:download-action',
   answerPermission: 'browser:answer-permission',
   adblockStatus: 'browser:adblock-status',
+  history: 'browser:history',
+  historyRemove: 'browser:history-remove',
+  historyClear: 'browser:history-clear',
+  /** The saved session, handed out once per start (to the first window). */
+  sessionTake: 'browser:session-take',
+  sessionSave: 'browser:session-save',
   // main -> renderer
   bookmarksChanged: 'browser:bookmarks-changed',
   downloadUpdated: 'browser:download-updated',

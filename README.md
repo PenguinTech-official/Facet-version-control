@@ -260,6 +260,19 @@ scripts             Icon rendering, installer script generator, VMP-signing hook
 5. More in Vexa: archives and archive manager ✅, PDF ✅, images ✅, fast search ✅, Office previews; Git in Devora
 6. Proxy/VPN
 
+## Auralis tabs, spaces and history
+
+- **Tab rail** on the left: pinned sites as icons on top, then **spaces** (named, colored groups that fold), then the
+  other tabs. Drag a tab onto another tab, a space or the pinned row to move it. Right-click a tab: pin, mute, move to a
+  space, duplicate, close others. **Ctrl Shift B** (or the button at the top) shows icons only.
+- The page sits in a rounded card; the **address bar floats at its foot** (Ctrl L), and its suggestions and menus open
+  upward.
+- **History** (Ctrl H) and **Bookmarks** (Ctrl Shift O) slide out from the rail: search, open, remove, clear history.
+- **Reopen closed tab** (Ctrl Shift T), **mute** a tab from the rail (a speaker shows on tabs playing sound).
+- **Continue where you left off** (Settings, on by default): the first window of a start brings back your tabs and
+  spaces; they load when you open them. Private tabs are never saved.
+- Links that other apps open (a sign-in page, a link in mail) open on that page, also when Auralis wasn't running.
+
 ## Auralis privacy
 
 - **Private tabs** use an in-memory session, wiped when the last private tab closes. No history is recorded.

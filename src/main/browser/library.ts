@@ -117,6 +117,23 @@ export function toggleBookmark(input: { url?: unknown; title?: unknown; favicon?
   return true
 }
 
+/** History, newest first; every word of the query must appear in the address or title. */
+export function listHistory(query: unknown, limit = 300): HistoryEntry[] {
+  const words = typeof query === 'string' ? query.toLowerCase().trim().split(/s+/).filter(Boolean).slice(0, 10) : []
+  const max = Math.min(Math.max(1, Number(limit) || 300), 2000)
+  const all = [...history.values()] // oldest first
+  const out: HistoryEntry[] = []
+  for (let i = all.length - 1; i >= 0 && out.length < max; i--) {
+    const text = (all[i].url + ' ' + all[i].title).toLowerCase()
+    if (words.every((w) => text.includes(w))) out.push(all[i])
+  }
+  return out
+}
+
+export function removeHistory(url: unknown): void {
+  if (typeof url === 'string' && history.delete(url)) historyFile.save()
+}
+
 export function clearHistory(): void {
   history.clear()
   historyFile.save()

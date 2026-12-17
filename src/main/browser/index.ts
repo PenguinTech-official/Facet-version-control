@@ -14,7 +14,8 @@ import { BROWSER_IPC, PARTITION, type DownloadAction, type OpenTabRequest, type 
 import { getSettings, onSettingsChange } from '../settings'
 import { attachSession, forgetCount, resetCount, setAdblockEnabled, adblockReady } from './adblock'
 import { attachDownloads, downloadAction, listDownloads } from './downloads'
-import { addVisit, clearHistory, listBookmarks, loadLibrary, suggest, toggleBookmark, topSites } from './library'
+import { addVisit, clearHistory, listBookmarks, listHistory, loadLibrary, removeHistory, suggest, toggleBookmark, topSites } from './library'
+import { saveSession, takeSession } from './session'
 
 let normal: Session
 let incognito: Session
@@ -297,6 +298,11 @@ function registerIpc(): void {
     clearHistory()
     await Promise.all([normal.clearStorageData(), normal.clearCache(), normal.clearAuthCache()])
   })
+  ipcMain.handle(BROWSER_IPC.history, (_e, query: unknown, limit: unknown) => listHistory(query, Number(limit) || 300))
+  ipcMain.on(BROWSER_IPC.historyRemove, (_e, url: unknown) => removeHistory(url))
+  ipcMain.handle(BROWSER_IPC.historyClear, () => clearHistory())
+  ipcMain.handle(BROWSER_IPC.sessionTake, () => (getSettings().browserRestore ? takeSession() : null))
+  ipcMain.on(BROWSER_IPC.sessionSave, (_e, s: unknown) => saveSession(s))
   ipcMain.handle(BROWSER_IPC.downloads, () => listDownloads())
   ipcMain.on(BROWSER_IPC.downloadAction, (_e, id, action: DownloadAction) => downloadAction(id, action))
   ipcMain.on(BROWSER_IPC.answerPermission, (_e, id: unknown, allowed: unknown) => {
