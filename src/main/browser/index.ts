@@ -36,9 +36,12 @@ function isAppShortcut(input: Electron.Input): boolean {
   return ['t', 'w', 'k', 'tab', 'l', 'f', 'r', 'd', 'n', ',', '=', '+', '-', '0', 'p', 'i', 'j'].includes(k) || /^[1-9]$/.test(k)
 }
 
-/** Removes "Electron/x" and "facet/x" so sites see a normal Chrome browser (some refuse to work otherwise). */
+/**
+ * Removes "Electron/x" and the app's own name ("Auralis/0.2.2", earlier "Facet Auralis/0.2.2") so sites see a normal
+ * Chrome browser: some refuse to work otherwise (WhatsApp Web shows "works with Google Chrome 100+").
+ */
 function cleanUserAgent(ua: string): string {
-  return ua.replace(/\s?Electron\/\S+/i, '').replace(/\s?facet\/\S+/i, '')
+  return ua.replace(/\s?Electron\/\S+/i, '').replace(/\(KHTML, like Gecko\).*?(?=Chrome\/)/, '(KHTML, like Gecko) ')
 }
 
 // ---------- permissions ----------
