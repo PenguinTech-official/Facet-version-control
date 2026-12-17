@@ -18,6 +18,7 @@ import {
   Eye,
   EyeOff,
   FileArchive,
+  FileSearch,
   FilePlus,
   FileText,
   FolderOpen,
@@ -58,6 +59,9 @@ import { AppIcon } from '../../components/AppIcon'
 import { NETWORK, splitUnc } from '@shared/network'
 import { Menu, type MenuEntry } from '../../components/Menu'
 import { ImageViewer } from './ImageViewer'
+import { FontView, OfficeView, QuickLook, isFont, isOffice } from './QuickLook'
+import { NO_REFINEMENT, RefineButton, refineSummary, refineTest, type Refinement } from './Refine'
+import type { ContentEvent, ContentHit } from '@shared/office'
 import { isAmbiguous, isMedia as isMediaExt, isText, mediaUrl } from '@shared/media'
 import { TitleBar } from '../../components/TitleBar'
 import { isTyping, useAppKeys, useModuleKeys } from '../../hooks/useShortcuts'
@@ -79,6 +83,11 @@ interface SearchState {
   /** Answered from a saved index that's being checked again; better results follow. */
   stale: boolean
   error?: string
+  /** A search inside files: what matched in each file, by path. */
+  content?: boolean
+  matches?: Record<string, ContentHit>
+  /** Stopped at the most results it keeps. */
+  limited?: boolean
 }
 
 /** Where a search result is, relative to the folder searched ("" when it's right in it). */
@@ -96,6 +105,11 @@ const count = (n: number, one: string): string => `${n.toLocaleString()} ${one}$
 
 function searchStatus(s: SearchState): string {
   if (s.error) return s.error
+  if (s.content) {
+    if (!s.done) return `Searching inside files… ${count(s.hits.length, 'file')} found · ${s.scanned.toLocaleString()} read`
+    const t = s.ms < 1000 ? `${s.ms} ms` : `${(s.ms / 1000).toFixed(1)} s`
+    return `${count(s.total, 'file')} with “${s.query}” · ${s.scanned.toLocaleString()} read · ${t}${s.limited ? ' · stopped early, refine the words' : ''}`
+  }
   if (!s.done) return `Searching… ${count(s.hits.length, 'result')}${s.scanned ? ` · ${s.scanned.toLocaleString()} names read` : ''}`
   const time = s.ms < 1000 ? `${s.ms} ms` : `${(s.ms / 1000).toFixed(1)} s`
   return `${count(s.total, 'result')}${s.total > s.hits.length ? ` (first ${s.hits.length.toLocaleString()} shown)` : ''} · ${time}${s.stale ? ' · checking for changes…' : ''}`
@@ -327,6 +341,12 @@ export function Pane(props: PaneProps) {
   /** Shared by the window's panes. fromArchive: the items are inside an archive, so pasting extracts them. */
   const { clipboard, setClipboard } = props
   const [showPreview, setShowPreview] = useState(!split)
+  /** Refine: type, size and date (this tab's, kept while you move between folders). */
+  const [refine, setRefine] = useState<Refinement>(NO_REFINEMENT)
+  /** Quick Look (Space): the index of the file shown in the list. */
+  const [quick, setQuick] = useState<number | null>(null)
+  /** The search box looks inside files (text, code, Office) instead of at names. */
+  const [contents, setContents] = useState(false)
   useEffect(() => setShowPreview(!split), [split])
   const [notice, setNotice] = useState<{ text: string; error?: boolean } | null>(null)
   const [confirmDelete, setConfirmDelete] = useState<string[] | null>(null)
@@ -422,6 +442,7 @@ export function Pane(props: PaneProps) {
       }
       setViewer(null)
       setImages(null)
+      setQuick(null)
       setCursor(null)
       if (listRef.current) listRef.current.scrollTop = 0
       setPath(dir)
@@ -451,6 +472,7 @@ export function Pane(props: PaneProps) {
       // A closed tab: stop its watcher and search.
       window.facet.fs.watch('', slot)
       window.facet.search.cancel(slot)
+      window.facet.content.cancel(slot)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
@@ -521,10 +543,49 @@ export function Pane(props: PaneProps) {
 
   // The Network page and a computer's list of shared folders can only be filtered, not searched.
   const searchRoots = useMemo(() => (path === THIS_PC ? places.filter((p) => p.kind === 'drive').map((p) => p.path) : path && path !== NETWORK && !(splitUnc(path) && !splitUnc(path)?.share) ? [path] : []), [path, places])
-  const searching = deep && !archive && path !== null && searchRoots.length > 0 && filter.trim().length > 0
+  const searching = deep && !contents && !archive && path !== null && searchRoots.length > 0 && filter.trim().length > 0
+  /** Inside files: a real folder (not This PC, the network list or an archive), two letters or more. */
+  const canSearchContents = !archive && !!path && path !== THIS_PC && path !== NETWORK && !(splitUnc(path) && !splitUnc(path)?.share)
+  const contentSearching = contents && canSearchContents && filter.trim().length >= 2
+
+  // Inside files: after a longer pause than names (each search reads the files).
+  useEffect(() => {
+    if (!contentSearching || !path) {
+      window.facet.content.cancel(slot)
+      return
+    }
+    const query = filter.trim()
+    const t = setTimeout(() => {
+      const id = nextSearchId++
+      searchId.current = id
+      setSearch({ query, roots: [path], hits: [], fresh: true, done: false, total: 0, ms: 0, scanned: 0, stale: false, content: true, matches: {} })
+      setSearchSorted(false)
+      window.facet.content.start({ id, slot, root: path, query, hidden: settings.filesShowHidden })
+    }, 400)
+    return () => clearTimeout(t)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [contentSearching, filter, path, settings.filesShowHidden, searchNonce])
+
+  useEffect(
+    () =>
+      window.facet.content.onEvent((e: ContentEvent) => {
+        if (e.id !== searchId.current) return
+        setSearch((s) => {
+          if (!s || !s.content) return s
+          if (e.kind === 'hits') {
+            const matches = { ...s.matches }
+            for (const h of e.hits) matches[h.entry.path] = h
+            return { ...s, hits: [...s.hits, ...e.hits.map((h) => h.entry)], matches, scanned: e.scanned }
+          }
+          if (e.kind === 'done') return { ...s, done: true, total: e.total, scanned: e.scanned, ms: e.ms, limited: e.limited }
+          return { ...s, done: true, error: e.error }
+        })
+      }),
+    []
+  )
 
   useEffect(() => {
-    if (!searching || !searchRoots.length) {
+    if (!searching && !contentSearching) {
       if (searchId.current) window.facet.search.cancel(slot)
       searchId.current = 0
       setSearch(null)
@@ -532,6 +593,7 @@ export function Pane(props: PaneProps) {
       setSort((s) => (s.key === 'folder' ? { key: 'name', asc: true } : s)) // folders have no Folder column
       return
     }
+    if (contentSearching) return // the search inside files above runs it
     const query = filter.trim()
     // A short pause while typing; the folder's own matches show meanwhile.
     const t = setTimeout(() => {
@@ -573,10 +635,14 @@ export function Pane(props: PaneProps) {
     if (search) setTimeout(() => setSearchNonce((n) => n + 1), 250)
   }
 
+  const refined = useMemo(() => refineTest(refine), [refine])
   const shown = useMemo(() => {
-    if (search && !searchSorted) return search.hits // best match first
+    if (search && !searchSorted) return refined ? search.hits.filter(refined) : search.hits // best match first
     const q = filter.trim().toLowerCase()
-    const list = search ? search.hits : entries.filter((e) => (settings.filesShowHidden || !e.hidden) && (!q || e.name.toLowerCase().includes(q)))
+    // While typing two letters or more for a search inside files, the folder's own names aren't a match list.
+    const byName = contents ? '' : q
+    let list = search ? search.hits : entries.filter((e) => (settings.filesShowHidden || !e.hidden) && (!byName || e.name.toLowerCase().includes(byName)))
+    if (refined) list = list.filter(refined)
     const dir = sort.asc ? 1 : -1
     // Work out each sort key once, not on every comparison (a 20,000-file folder makes ~300,000 of them).
     const keyed = list.map((e) => ({ e, name: e.name.toLowerCase(), type: sort.key === 'type' ? typeLabel(e) : sort.key === 'folder' ? parentOf(e.path).toLowerCase() : '' }))
@@ -592,7 +658,7 @@ export function Pane(props: PaneProps) {
       return (c || naturalCompare(x.name, y.name)) * dir
     })
     return keyed.map((k) => k.e)
-  }, [entries, filter, sort, settings.filesShowHidden, search, searchSorted])
+  }, [entries, filter, sort, settings.filesShowHidden, search, searchSorted, refined, contents])
 
   /** Position of each shown entry, by path. */
   const indexOf = useMemo(() => new Map(shown.map((e, i) => [e.path, i])), [shown])
@@ -959,7 +1025,7 @@ export function Pane(props: PaneProps) {
   // ---------- keyboard ----------
 
   useModuleKeys((ev) => {
-    if (images) return false // the image viewer handles its own keys
+    if (images || quick !== null) return false // the image viewer and Quick Look handle their own keys
     if (viewer) {
       // The PDF viewer is open: these close it; everything else belongs to the viewer, not the file list.
       if (ev.key === 'Escape' || ev.key === 'Backspace' || (ev.altKey && (ev.key === 'ArrowLeft' || ev.key === 'ArrowUp'))) {
@@ -1005,6 +1071,10 @@ export function Pane(props: PaneProps) {
     else if (k === 'delete' && selectedEntries.length) {
       if (ev.shiftKey && !archive) setConfirmDelete(selectedEntries.map((e) => e.path))
       else trash(selectedEntries.map((e) => e.path))
+    } else if (k === ' ' && !ctrl && !ev.altKey && selectedEntries.length) {
+      const target = focus ?? (cursor && selected.has(cursor) ? shown.find((x) => x.path === cursor) : selectedEntries[0])
+      const i = target ? (indexOf.get(target.path) ?? -1) : -1
+      if (i >= 0) setQuick(i)
     } else if (k === 'enter' && selectedEntries.length) {
       if (ev.altKey) setShowPreview(true)
       else if (ctrl && search && focus) openLocation(focus.path)
@@ -1198,8 +1268,16 @@ export function Pane(props: PaneProps) {
                     listRef.current?.focus()
                   }
                 }}
-                placeholder={archive || !deep || !searchRoots.length ? 'Filter' : path === THIS_PC ? 'Search This PC' : `Search ${path?.split(/[\\/]/).filter(Boolean).pop() ?? ''}`}
-                aria-label={archive || !deep ? 'Filter this folder (Ctrl+F)' : 'Search names in this folder and every folder in it (Ctrl+F)'}
+                placeholder={
+                  contents && canSearchContents
+                    ? `Search inside files in ${path?.split(/[\\/]/).filter(Boolean).pop() ?? ''}`
+                    : archive || !deep || !searchRoots.length
+                      ? 'Filter'
+                      : path === THIS_PC
+                        ? 'Search This PC'
+                        : `Search ${path?.split(/[\\/]/).filter(Boolean).pop() ?? ''}`
+                }
+                aria-label={contents ? 'Search the text inside files in this folder and its subfolders (Ctrl+F)' : archive || !deep ? 'Filter this folder (Ctrl+F)' : 'Search names in this folder and every folder in it (Ctrl+F)'}
                 spellCheck={false}
               />
               {filter && (
@@ -1208,8 +1286,21 @@ export function Pane(props: PaneProps) {
                 </button>
               )}
               <button
-                className={`icon-btn search-scope${deep && !archive ? ' on' : ''}`}
-                disabled={!!archive}
+                className={`icon-btn search-scope${contents && canSearchContents ? ' on' : ''}`}
+                disabled={!canSearchContents}
+                aria-pressed={contents && canSearchContents}
+                onClick={() => {
+                  setContents((c) => !c)
+                  filterRef.current?.focus()
+                }}
+                aria-label="Search inside files"
+                title={!canSearchContents ? 'Open a folder to search inside its files' : contents ? 'Searching the text inside files (text, code, Word, Excel, PowerPoint). Click to search names.' : 'Search the text inside files instead of their names'}
+              >
+                <FileSearch size={13} />
+              </button>
+              <button
+                className={`icon-btn search-scope${deep && !archive && !contents ? ' on' : ''}`}
+                disabled={!!archive || contents}
                 aria-pressed={deep && !archive}
                 onClick={() => {
                   localStorage.setItem('facet.vexa.searchDeep', deep ? '0' : '1')
@@ -1221,6 +1312,7 @@ export function Pane(props: PaneProps) {
                 <FolderTree size={13} />
               </button>
             </label>
+            <RefineButton value={refine} onChange={setRefine} />
           </div>
 
           <div className="files-actions">
@@ -1384,7 +1476,14 @@ export function Pane(props: PaneProps) {
                   {listView && (
                     <div className="list-head" role="row" ref={headRef}>
                       {(
-                        (search
+                        (search?.content
+                          ? [
+                              ['name', 'Name'],
+                              ['folder', 'Match'],
+                              ['modified', 'Date modified'],
+                              ['size', 'Size']
+                            ]
+                          : search
                           ? [
                               ['name', 'Name'],
                               ['folder', 'Folder'],
@@ -1414,6 +1513,8 @@ export function Pane(props: PaneProps) {
                       selected={selected.has(e.path)}
                       cut={cutPaths.has(e.path)}
                       location={search ? locationOf(e.path, search.roots) : undefined}
+                      match={search?.matches?.[e.path]}
+                      matchLength={search?.query.length ?? 0}
                       renaming={renaming === e.path}
                       onMouseDown={(ev) => {
                         if (ev.button === 0) select(e, ev)
@@ -1438,13 +1539,31 @@ export function Pane(props: PaneProps) {
                   {search
                     ? shown.length === 0 && (
                         <div className="files-empty">
-                          {search.error ? search.error : !search.done ? 'Searching…' : `Nothing in here is called “${search.query}”.${settings.filesShowHidden ? '' : ' Hidden items are left out.'}`}
+                          {search.error
+                            ? search.error
+                            : !search.done
+                              ? 'Searching…'
+                              : refined && search.hits.length
+                                ? 'None of the results match the Refine filters.'
+                                : search.content
+                                  ? `No file in here contains “${search.query}”. Vexa reads text, code, Word, Excel and PowerPoint files.`
+                                  : `Nothing in here is called “${search.query}”.${settings.filesShowHidden ? '' : ' Hidden items are left out.'}`}
                         </div>
                       )
                     : !loading &&
                       !error &&
                       shown.length === 0 && (
-                        <div className="files-empty">{filter ? `Nothing here matches “${filter}”.` : hiddenCount && !settings.filesShowHidden ? `This folder only has hidden items (${hiddenCount}).` : 'This folder is empty.'}</div>
+                        <div className="files-empty">
+                          {contents && filter.trim().length === 1
+                            ? 'Type at least two letters to search inside files.'
+                            : refined && entries.length
+                              ? 'Nothing here matches the Refine filters.'
+                              : filter && !contents
+                                ? `Nothing here matches “${filter}”.`
+                                : hiddenCount && !settings.filesShowHidden
+                                  ? `This folder only has hidden items (${hiddenCount}).`
+                                  : 'This folder is empty.'}
+                        </div>
                       )}
                   {error && !search && <div className="files-empty error">{error}</div>}
                 </>
@@ -1458,6 +1577,7 @@ export function Pane(props: PaneProps) {
                 count={selectedEntries.length}
                 total={selectedEntries.reduce((n, e) => n + (e.isDir ? 0 : e.size), 0)}
                 onOpen={open}
+                onQuickLook={focus ? () => setQuick(indexOf.get(focus.path) ?? null) : undefined}
                 onExtract={focus && !focus.isDir && isArchiveName(focus.name) && !archive ? () => extractHere([focus]) : undefined}
               />
             )}
@@ -1469,6 +1589,14 @@ export function Pane(props: PaneProps) {
               {selectedEntries.length > 0 && ` · ${selectedEntries.length} selected`}
               {selectedEntries.some((e) => !e.isDir) && ` · ${formatSize(selectedEntries.reduce((n, e) => n + (e.isDir ? 0 : e.size), 0))}`}
             </span>
+            {refined && (
+              <span className="refine-status">
+                Refined: {refineSummary(refine)}
+                <button className="link-btn" onClick={() => setRefine(NO_REFINEMENT)}>
+                  Clear
+                </button>
+              </span>
+            )}
             {notice && <span className={`files-notice${notice.error ? ' error' : ''}`}>{notice.text}</span>}
             {/* Archive work that isn't in the panel (listing a big archive): a small meter here. */}
             {progress && !jobs.some((j) => j.kind === 'archive' && (j.state === 'running' || j.state === 'paused')) && (
@@ -1526,6 +1654,32 @@ export function Pane(props: PaneProps) {
                       })
                     }
               }
+            />
+          )}
+
+          {quick !== null && shown[quick] && (
+            <QuickLook
+              entries={shown}
+              index={quick}
+              resolve={realPath}
+              onIndex={(i) => {
+                setQuick(i)
+                const p = shown[i]?.path
+                if (p) {
+                  setSelected(new Set([p]))
+                  setAnchor(p)
+                  setCursor(p)
+                  scrollToIndex(i)
+                }
+              }}
+              onClose={() => {
+                setQuick(null)
+                listRef.current?.focus()
+              }}
+              onOpen={(e) => {
+                setQuick(null)
+                void open(e)
+              }}
             />
           )}
 
@@ -1769,6 +1923,9 @@ interface ItemProps {
   cut: boolean
   /** Search results: the folder the item is in, relative to the one searched. */
   location?: string
+  /** Search inside files: what matched (shown instead of the folder), and the length of the words. */
+  match?: ContentHit
+  matchLength?: number
   renaming: boolean
   onMouseDown(e: React.MouseEvent): void
   onOpen(): void
@@ -1777,7 +1934,7 @@ interface ItemProps {
   onDragStart(e: React.DragEvent): void
 }
 
-function Item({ entry: e, list, selected, cut, location, renaming, onMouseDown, onOpen, onContext, onRename, onDragStart }: ItemProps) {
+function Item({ entry: e, list, selected, cut, location, match, matchLength = 0, renaming, onMouseDown, onOpen, onContext, onRename, onDragStart }: ItemProps) {
   const kind = kindOf(e)
   const Icon = KIND_ICON[kind]
   const thumb = !list && (kind === 'image' || kind === 'video' || kind === 'pdf')
@@ -1804,7 +1961,13 @@ function Item({ entry: e, list, selected, cut, location, renaming, onMouseDown, 
             <Icon size={16} color={KIND_COLOR[kind]} className="item-icon" />
             {name}
           </span>
-          {location !== undefined ? (
+          {match ? (
+            <span className="col col-folder col-match" title={`${match.where}${match.count > 1 ? ` · ${match.count} matches` : ''} · in ${location || '.'}`}>
+              {match.snippet.slice(0, match.at)}
+              <mark>{match.snippet.slice(match.at, match.at + matchLength)}</mark>
+              {match.snippet.slice(match.at + matchLength)}
+            </span>
+          ) : location !== undefined ? (
             <span className="col col-folder">
               <bdi>{location || '.'}</bdi>
             </span>
@@ -1906,11 +2069,12 @@ interface PreviewProps {
   count: number
   total: number
   onOpen(e: FileEntry): void
+  onQuickLook?: () => void
   /** Set when the entry is an archive that can be extracted. */
   onExtract?: () => void
 }
 
-function Preview({ entry, inArchive, count, total, onOpen, onExtract }: PreviewProps) {
+function Preview({ entry, inArchive, count, total, onOpen, onQuickLook, onExtract }: PreviewProps) {
   const [text, setText] = useState<{ text: string; truncated: boolean } | null>(null)
   const [stat, setStat] = useState<FileStat | null>(null)
   const [folder, setFolder] = useState<{ size: number; items: number } | null>(null)
@@ -1925,7 +2089,7 @@ function Preview({ entry, inArchive, count, total, onOpen, onExtract }: PreviewP
     setReal(null)
     if (!entry) return
     let cancelled = false
-    const textLike = kind === 'code' || kind === 'text' || kind === 'sheet' || (kind === 'other' && entry.size < 512 * 1024)
+    const textLike = (kind === 'code' || kind === 'text' || kind === 'sheet' || (kind === 'other' && entry.size < 512 * 1024)) && !isOffice(entry)
     const show = (p: string): void => {
       setReal(p)
       if (textLike) window.facet.fs.readText(p, 64 * 1024).then((t) => !cancelled && setText(t))
@@ -1938,7 +2102,7 @@ function Preview({ entry, inArchive, count, total, onOpen, onExtract }: PreviewP
       }
     }
     // Inside an archive: extract small previewable files, after a pause so arrowing through a list stays fast.
-    const previewable = textLike || kind === 'image' || kind === 'video' || kind === 'audio' || kind === 'pdf'
+    const previewable = textLike || kind === 'image' || kind === 'video' || kind === 'audio' || kind === 'pdf' || isOffice(entry) || isFont(entry)
     if (entry.isDir || !previewable || entry.size > 64 * 1024 * 1024) return
     const t = setTimeout(async () => {
       const r = await window.facet.archive.open(entry.path)
@@ -1967,6 +2131,8 @@ function Preview({ entry, inArchive, count, total, onOpen, onExtract }: PreviewP
   // Chromium's viewer without its toolbar and page list: just the pages, scrollable.
   else if (kind === 'pdf' && real) body = <iframe className="preview-pdf" src={`${mediaUrl('file', real)}#toolbar=0&navpanes=0`} title={entry.name} />
 
+  else if (real && isOffice(entry)) body = <OfficeView path={real} compact />
+  else if (real && isFont(entry)) body = <FontView path={real} compact />
   else if (text) body = <pre className="preview-text">{text.text}{text.truncated ? '\n…' : ''}</pre>
   else body = <Icon size={72} color={KIND_COLOR[kind]} strokeWidth={1.2} className="preview-icon" />
 
@@ -1999,6 +2165,11 @@ function Preview({ entry, inArchive, count, total, onOpen, onExtract }: PreviewP
           {entry.isDir ? <FolderOpen size={14} /> : isMedia(entry.path, entry.size) ? <Play size={14} /> : <SquareArrowOutUpRight size={14} />}
           {entry.isDir ? 'Open' : isMedia(entry.path, entry.size) ? `Play in ${APPS.player.short}` : 'Open'}
         </button>
+        {onQuickLook && !entry.isDir && (
+          <button className="btn" onClick={onQuickLook} title="Quick Look (Space)">
+            <Eye size={14} /> Quick Look
+          </button>
+        )}
         {onExtract && (
           <button className="btn" onClick={onExtract}>
             <PackageOpen size={14} /> Extract

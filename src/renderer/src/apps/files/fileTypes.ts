@@ -8,6 +8,8 @@ import {
   FileText,
   FileVideo,
   Folder,
+  Presentation,
+  Type,
   HardDrive,
   type LucideIcon
 } from 'lucide-react'
@@ -16,10 +18,12 @@ import { AMBIGUOUS_EXTS, AUDIO_EXTS, IMAGE_EXTS, VIDEO_EXTS } from '@shared/medi
 import { ARCHIVE_EXTS } from '@shared/archive'
 
 const CODE = ['js', 'jsx', 'ts', 'tsx', 'json', 'html', 'htm', 'css', 'scss', 'py', 'rb', 'go', 'rs', 'java', 'kt', 'c', 'h', 'cpp', 'hpp', 'cs', 'php', 'sh', 'ps1', 'bat', 'cmd', 'sql', 'lua', 'swift', 'dart', 'vue', 'svelte', 'xml', 'yml', 'yaml', 'toml']
-const TEXT = ['txt', 'md', 'markdown', 'log', 'ini', 'cfg', 'conf', 'rtf', 'doc', 'docx', 'odt']
-const SHEET = ['csv', 'tsv', 'xls', 'xlsx', 'ods']
+const TEXT = ['txt', 'md', 'markdown', 'log', 'ini', 'cfg', 'conf', 'rtf', 'doc', 'docx', 'docm', 'odt']
+const SHEET = ['csv', 'tsv', 'xls', 'xlsx', 'xlsm', 'ods']
+const SLIDES = ['ppt', 'pptx', 'pptm', 'odp']
+const FONT = ['ttf', 'otf', 'woff', 'woff2']
 
-export type Kind = 'folder' | 'video' | 'audio' | 'image' | 'code' | 'text' | 'pdf' | 'sheet' | 'archive' | 'other'
+export type Kind = 'folder' | 'video' | 'audio' | 'image' | 'code' | 'text' | 'pdf' | 'sheet' | 'slides' | 'font' | 'archive' | 'other'
 
 export function kindOf(e: Pick<FileEntry, 'isDir' | 'ext'> & { size?: number }): Kind {
   if (e.isDir) return 'folder'
@@ -33,6 +37,8 @@ export function kindOf(e: Pick<FileEntry, 'isDir' | 'ext'> & { size?: number }):
   if (CODE.includes(x)) return 'code'
   if (TEXT.includes(x)) return 'text'
   if (SHEET.includes(x)) return 'sheet'
+  if (SLIDES.includes(x)) return 'slides'
+  if (FONT.includes(x)) return 'font'
   if (ARCHIVE_EXTS.includes(x)) return 'archive'
   return 'other'
 }
@@ -46,6 +52,8 @@ export const KIND_ICON: Record<Kind, LucideIcon> = {
   text: FileText,
   pdf: FileText,
   sheet: FileSpreadsheet,
+  slides: Presentation,
+  font: Type,
   archive: FileArchive,
   other: File
 }
@@ -59,11 +67,13 @@ export const KIND_COLOR: Record<Kind, string> = {
   text: '#94A3B8',
   pdf: '#EF4444',
   sheet: '#22C55E',
+  slides: '#F97316',
+  font: '#E879F9',
   archive: '#F97316',
   other: '#94A3B8'
 }
 
-const NAMES: Partial<Record<Kind, string>> = { video: 'video', audio: 'audio', image: 'image', pdf: 'document', archive: 'archive', sheet: 'spreadsheet' }
+const NAMES: Partial<Record<Kind, string>> = { video: 'video', audio: 'audio', image: 'image', pdf: 'document', archive: 'archive', sheet: 'spreadsheet', slides: 'presentation', font: 'font' }
 
 export function typeLabel(e: Pick<FileEntry, 'isDir' | 'ext'>): string {
   if (e.isDir) return 'Folder'

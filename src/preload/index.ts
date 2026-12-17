@@ -3,6 +3,7 @@ import { IPC, type AppId, type LaunchInfo, type Settings, type WindowControl } f
 import { FS_IPC, type FileEntry, type FileStat, type ListResult, type OpResult, type Place } from '@shared/fs'
 import { ARCHIVE_IPC, type ArchiveProgress, type CreateOptions } from '@shared/archive'
 import { SEARCH_IPC, type SearchEvent, type SearchRequest } from '@shared/search'
+import { OFFICE_IPC, type ContentEvent, type ContentRequest, type OfficePreview } from '@shared/office'
 import { JOBS_IPC, type JobInfo } from '@shared/jobs'
 import { UPDATE_IPC, type UpdateState } from '@shared/updates'
 import { NET_IPC, type MapOptions, type NetworkInfo } from '@shared/network'
@@ -195,6 +196,18 @@ const api = {
   },
 
   /** Vexa's name search under folders (see shared/search.ts). One search per slot (tab): a new one replaces it. */
+  /** Word, Excel, PowerPoint and OpenDocument text previews (see main/office.ts). sheet: which sheet of a workbook. */
+  office: {
+    preview: (path: string, sheet = 0): Promise<OfficePreview> => ipcRenderer.invoke(OFFICE_IPC.preview, path, sheet)
+  },
+
+  /** Vexa's search inside files (text, code and Office files under a folder). One search per slot (tab). */
+  content: {
+    start: (req: ContentRequest): void => ipcRenderer.send(OFFICE_IPC.contentStart, req),
+    cancel: (slot = ''): void => ipcRenderer.send(OFFICE_IPC.contentCancel, slot),
+    onEvent: (cb: (e: ContentEvent) => void) => on(OFFICE_IPC.contentEvent, cb)
+  },
+
   search: {
     start: (req: SearchRequest): void => ipcRenderer.send(SEARCH_IPC.start, req),
     cancel: (slot = ''): void => ipcRenderer.send(SEARCH_IPC.cancel, slot),

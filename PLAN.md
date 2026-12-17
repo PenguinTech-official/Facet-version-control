@@ -220,7 +220,15 @@ Measured with a 20,200-item folder:
   F5/F6 with a selection in a split copy/move across; otherwise F5 refreshes and F6 toggles the split.
   Also fixed: the current folder's name in the path bar was shortened first (the last-of-type selector matched the
   filler span).
-- Next: Office/font previews, search filters, content search.
+- Vexa previews, Refine and search inside files (option B). main/office.ts reads .docx/.docm/.odt/.xlsx/.xlsm/.pptx/.pptm
+  with its own ZIP (central directory + inflateRawSync) and XML reading, no new dependency: documents as styled blocks,
+  sheets up to 300 rows × 40 columns (shared strings, inline strings, booleans), slides as title + lines.
+  main/contentSearch.ts walks the folder (skipping node_modules, .git and similar; hidden only when shown), reads text up
+  to 8 MB (NUL check, UTF-16 BOM) and Office files up to 64 MB, stops at 500 files, sends hits every 150 ms, one search
+  per tab slot. QuickLook.tsx (Space; its own keys while open), Refine.tsx (type/size/date, per tab). Fonts load with
+  FontFace from facet-media:, so the page CSP's font-src now allows facet-media:.
+  Tested on generated files: a .docx with headings, list and tab; a two-sheet .xlsx; a three-slide .pptx; a TTF; a
+  binary file (skipped). Search inside files found all five files with "budget" in 86 ms.
 
 ### Version 0.2.0 ✅ (13 Dec 2026)
 Each step was shown as a mockup first and built after the user picked an option.

@@ -143,6 +143,22 @@ Type in the search box to find files and folders by name in the current folder *
 - Hidden items are left out unless **Show hidden items** is on.
 - The first search of a big folder reads it (results show while it does; all of C: takes a few minutes the first time).
   After that Vexa keeps the list up to date by watching for changes, and saves it, so the next search is instant.
+- **Search inside files**: the page-with-magnifier button in the box searches the text in files instead of their names
+  (text, code, Word, Excel, PowerPoint and OpenDocument text; binary files are skipped). The **Match** column shows the
+  line that matched with the words marked; hover it to see where (line, paragraph, slide or sheet row).
+- **Refine**: the button next to the search box narrows the folder or the results by type (folders, documents, images,
+  videos, music, code, archives, fonts), size and date modified. The status bar shows what's applied, with **Clear**.
+
+## Vexa Quick Look
+
+Press **Space** on a file for a large preview over the list; Space or Esc closes it, Enter opens the file.
+↑ ↓ go to the other files (the selection follows), ← → turn the slides of a presentation.
+
+- **Word** documents (.docx, .odt) as a page with headings and lists, **Excel** workbooks as a grid with sheet tabs,
+  **PowerPoint** slides one at a time. Text and layout only: pictures, charts and formatting are left out.
+- **Fonts** (.ttf, .otf, .woff, .woff2): the alphabet and a sample sentence at several sizes.
+- Images, video, music, PDFs, text and code as in the side preview, larger; folders show their size.
+- The side preview shows Office files and fonts too, with a **Quick Look** button.
 
 ## Vexa image viewer
 
@@ -221,7 +237,7 @@ Ctrl L address bar · Ctrl F find · Ctrl R reload · Alt ←/→ back/forward �
 
 **Vexa:** Enter open (PDFs and images open in the viewer; Esc closes it) · Backspace / Alt ↑ up · Alt ←/→ back/forward · Ctrl L type a path · Ctrl F search ·
 Ctrl Enter open file location (search results) · F2 rename · Delete Recycle Bin · Ctrl C/X/V copy, cut, paste · Ctrl Shift N new folder ·
-Ctrl Shift C copy path · F5 refresh · PageUp/PageDown, Home/End · type to jump
+Ctrl Shift C copy path · Space Quick Look · F5 refresh · PageUp/PageDown, Home/End · type to jump
 
 **Sonora:** Space play · Ctrl ←/→ previous/next · ←/→ 10 s · Ctrl ↑/↓ volume · M mute · S shuffle · R repeat · Ctrl F search the library
 

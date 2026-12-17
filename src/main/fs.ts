@@ -10,6 +10,8 @@ import { setupJobs } from './jobs'
 import { listShares, mappedDrives, setupNetwork } from './network'
 import { splitUnc } from '@shared/network'
 import { uniqueTarget, validName } from './paths'
+import { officePreview } from './office'
+import { OFFICE_IPC } from '@shared/office'
 import { copyOrMove as transfer, trashItems } from './transfer'
 
 /** File operations for the Files app (and file pickers for the Player and Editor). */
@@ -24,7 +26,7 @@ const fail = (err: unknown): OpResult => ({ ok: false, error: err instanceof Err
 const QUICK_LIST_OVER = 1500
 
 /** One entry with its size and dates; null if it's gone or locked (system files). */
-async function entryOf(dir: string, name: string, isLink: boolean): Promise<FileEntry | null> {
+export async function entryOf(dir: string, name: string, isLink: boolean): Promise<FileEntry | null> {
   const full = join(dir, name)
   try {
     const s = await stat(full).catch(() => lstat(full))
@@ -278,6 +280,7 @@ export function setupFs(): void {
     }
   })
   ipcMain.handle(FS_IPC.folderSize, (_e, p: unknown) => (isPath(p) ? folderSize(p) : { size: 0, items: 0 }))
+  ipcMain.handle(OFFICE_IPC.preview, (_e, p: unknown, sheet: unknown) => (isPath(p) ? officePreview(p, typeof sheet === 'number' ? sheet : 0) : { kind: 'error', error: 'Invalid path' }))
   ipcMain.handle(FS_IPC.readText, async (_e, p: unknown, max: unknown) => {
     if (!isPath(p)) return null
     const limit = typeof max === 'number' ? Math.min(max, 2_000_000) : 200_000
