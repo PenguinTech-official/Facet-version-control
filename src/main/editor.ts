@@ -6,6 +6,7 @@ import type { IPty } from 'node-pty'
 import { EDITOR_IPC, IGNORED_DIRS, type Encoding, type Eol, type ReadResult, type SearchFileResult, type SearchMatch, type SearchOptions, type TerminalInfo } from '@shared/editor'
 import { getSettings } from './settings'
 import { JsonFile } from './jsonFile'
+import { addRecent } from './recent'
 
 /** Devora's file, search, watch and terminal services. */
 
@@ -369,6 +370,9 @@ export function setupEditor(): void {
     if (a) {
       recents = { folders: push(recents.folders, a.folder), files: push(recents.files, a.file) }
       recentsFile.save()
+      // The Hub lists projects (folders) and files opened on their own.
+      if (isPath(a.folder)) addRecent(a.folder)
+      if (isPath(a.file)) addRecent(a.file)
     }
     return { folders: recents.folders.filter((f) => existsSync(f)), files: recents.files.filter((f) => existsSync(f)) }
   })

@@ -176,6 +176,14 @@ async function check(asked: boolean): Promise<UpdateState> {
   return state
 }
 
+/** The Hub looks when its flyout opens (at most every 6 hours), without taking the job of checking on a timer. */
+let lastQuiet = 0
+export function quietCheck(): void {
+  if (!app.isPackaged || Date.now() - lastQuiet < EVERY_MS || state.status !== 'idle' && state.status !== 'none' && state.status !== 'error') return
+  lastQuiet = Date.now()
+  void check(false)
+}
+
 export function setupUpdates(appId: string): void {
   ipcMain.handle(UPDATE_IPC.state, () => state)
   ipcMain.handle(UPDATE_IPC.check, () => check(true))
@@ -211,7 +219,8 @@ export function setupUpdates(appId: string): void {
   })
 
   app.on('will-quit', dropLock)
-  if (!app.isPackaged) return
+  // The Hub runs all day in the tray, where an update prompt wouldn't be seen: the apps keep that job.
+  if (!app.isPackaged || appId === 'hub') return
   let lastAuto = 0
   const auto = (): void => {
     // The owner checks every 6 hours; the others only look for a lock left behind.

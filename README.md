@@ -1,18 +1,21 @@
 # Facet
 
-Nine separate apps that install together and share one runtime:
+Nine separate apps that install together and share one runtime, plus **Facet**, a launcher for all of them:
 
 | App | What it is |
 |---|---|
-| **Facet Auralis** | Browser: private browsing, built-in adblocker, Widevine DRM |
-| **Facet Veyra** | Video player: plays almost any video or audio file (FFmpeg for what Chromium can't play) |
-| **Facet Vexa** | File manager: previews, thumbnails, drag and drop, fast search, archive manager (ZIP, 7z, RAR, TAR…), PDF and image viewers |
-| **Facet Devora** | Code editor: Monaco (VS Code's editor), terminal, search, Markdown preview |
-| **Facet Zyvera** | Archive manager: open, extract and create ZIP, 7z, TAR and more (RAR with WinRAR installed) |
-| **Facet Lumora** | Image viewer: zoom, rotate, slideshow, every image in the folder |
-| **Facet Docura** | PDF viewer: pages, find, zoom, rotate, print |
-| **Facet Sonora** | Music player: your music library, albums, playlists, mini player |
-| **Facet Elaris** | Email: Outlook and Gmail sign-in, app passwords, your own IMAP/SMTP server |
+| **Auralis** | Browser: private browsing, built-in adblocker, Widevine DRM |
+| **Veyra** | Video player: plays almost any video or audio file (FFmpeg for what Chromium can't play) |
+| **Vexa** | File manager: previews, thumbnails, drag and drop, fast search, archive manager (ZIP, 7z, RAR, TAR…), PDF and image viewers |
+| **Devora** | Code editor: Monaco (VS Code's editor), terminal, search, Markdown preview |
+| **Zyvera** | Archive manager: open, extract and create ZIP, 7z, TAR and more (RAR with WinRAR installed) |
+| **Lumora** | Image viewer: zoom, rotate, slideshow, every image in the folder |
+| **Docura** | PDF viewer: pages, find, zoom, rotate, print |
+| **Sonora** | Music player: your music library, albums, playlists, mini player |
+| **Elaris** | Email: Outlook and Gmail sign-in, app passwords, your own IMAP/SMTP server |
+| **Facet** | Launcher: opens the apps and recent files from the tray or a shortcut |
+
+Since 0.3 the apps go by their own names ("Vexa", not "Facet Vexa"); an upgrade replaces the old shortcuts.
 
 Each app has its own Start-menu shortcut, taskbar button, icon, window and data folder
 (`%APPDATA%\Facet\<id>`). Appearance settings are shared, so a theme change applies to all of them.
@@ -46,7 +49,7 @@ One installer (`dist\Facet-Setup-<version>.exe`) installs all nine apps:
 - **Open with** and Windows **Default apps** entries: Veyra for video and audio, Sonora for music, Devora for code and text,
   Lumora for images, Docura for PDFs, Zyvera for archives, Auralis as a browser (http, https, .html, .pdf), Elaris for
   `mailto:` links. Nothing is taken over; you choose.
-- **Open in Facet Vexa** on folders, drives and folder backgrounds.
+- **Open in Vexa** on folders, drives and folder backgrounds.
 - Upgrading from 0.1 removes the old "Facet Browser/Player/Files/Editor" shortcuts.
 - Uninstalling removes all of it. Settings and history stay in `%APPDATA%\Facet` until you delete them.
 
@@ -289,6 +292,20 @@ scripts             Icon rendering, installer script generator, VMP-signing hook
 5. More in Vexa: archives and archive manager ✅, PDF ✅, images ✅, fast search ✅, Office previews; Git in Devora
 6. Proxy/VPN
 
+## Facet launcher
+
+**Facet** in Start (or on the desktop) opens a small launcher; after that it waits in the tray, by the clock.
+
+- Click the tray icon or press **Win+Alt+F** to open it. If another program already has that shortcut, Facet uses
+  **Win+Alt+Space** (then Ctrl+Alt+Space); Settings shows which one it got.
+- Type to find an app (by name or by what it does: "pdf", "music") or a recent file; ↑ ↓ ← → move, Enter opens,
+  Esc closes. Delete removes the highlighted recent item.
+- **Recent**: folders you opened in Vexa, archives in Zyvera, projects and files in Devora, PDFs in Docura, images
+  in Lumora, videos in Veyra and music in Sonora (`%APPDATA%Facetecent.json`, at most 15 per app). Auralis and
+  Elaris add nothing. Turn it off or clear it in Facet's settings.
+- **Settings** (in the launcher's footer or the tray menu): appearance for every app, start with Windows (off by
+  default; it starts in the tray), the shortcut, recent items, updates. **Quit Facet** closes only the launcher.
+
 ## Auralis tabs, spaces and history
 
 - **Tab rail** on the left: pinned sites as icons on top, then **spaces** (named, colored groups that fold), then the
@@ -306,8 +323,10 @@ scripts             Icon rendering, installer script generator, VMP-signing hook
 
 - **Private tabs** use an in-memory session, wiped when the last private tab closes. No history is recorded.
 - **Adblocker**: Ghostery's engine with the full prebuilt lists, refreshed every 3 days. Can be turned off per site.
+- A **plain Chrome user agent**: Auralis leaves its own name and Electron's out of it, so sites that only accept
+  known browsers (WhatsApp Web) work.
 - **Tracking parameters** (`utm_*`, `fbclid`, `gclid`, ...) are stripped from addresses you open.
-- **Global Privacy Control** and Do Not Track, **secure DNS**, WebRTC IP-leak protection, a plain Chrome user agent.
+- **Global Privacy Control** and Do Not Track, **secure DNS**, WebRTC IP-leak protection.
 - Camera, microphone, location and notifications always ask first.
 
 ## Auralis connection: proxy and Tor

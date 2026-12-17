@@ -39,6 +39,7 @@ export default function ImagesApp() {
     if (!isImage(file)) return setNotice(`${APPS.images.short} opens images (${IMAGE_EXTS.join(', ')}).`)
     setNotice('')
     setState(await folderImages(file))
+    window.facet.recent.add(file)
   }, [])
 
   useEffect(() => {

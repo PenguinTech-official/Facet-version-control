@@ -25,6 +25,7 @@ export default function PdfApp() {
     if (!s) return setError(`Can't find “${nameOf(path)}”.`)
     setError('')
     setFile({ path, size: s.size })
+    window.facet.recent.add(path)
   }, [])
 
   useEffect(() => {

@@ -1,8 +1,9 @@
 import type React from 'react'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { SEARCH_ENGINES, type SearchEngineId } from '@shared/browser'
 import { X } from 'lucide-react'
-import { APP_IDS, APPS, type Settings } from '@shared/types'
+import { APPS, SUITE_APPS, type Settings } from '@shared/types'
+import type { HubStatus } from '@shared/recent'
 import { AppIcon } from '../components/AppIcon'
 import { Select } from '../components/Select'
 import { UpdateSettings } from '../components/UpdatePrompt'
@@ -46,7 +47,7 @@ export function SettingsOverlay() {
   )
 }
 
-function SettingsPage() {
+export function SettingsPage() {
   const settings = useStore((s) => s.settings)
   const launch = useStore((s) => s.launch)
   const update = useStore((s) => s.updateSettings)
@@ -93,11 +94,12 @@ function SettingsPage() {
       {launch.app === 'player' && <PlayerSettings />}
       {launch.app === 'files' && <FilesSettings />}
       {launch.app === 'editor' && <EditorSettings />}
+      {launch.app === 'hub' && <HubSettings />}
 
       <section>
         <h2>Facet apps</h2>
         <div className="app-list">
-          {APP_IDS.map((id) => (
+          {SUITE_APPS.map((id) => (
             <button key={id} className="app-list-item" disabled={id === launch.app} onClick={() => window.facet.openApp(id)}>
               <AppIcon app={id} size={34} tile />
               <span>
@@ -115,13 +117,53 @@ function SettingsPage() {
           <div className="setting-label">
             {APPS[launch.app].name} {launch.version}
           </div>
-          <div className="setting-hint">Part of Facet: nine apps for browsing, video, files, code, images, PDFs, archives, music and email.</div>
+          <div className="setting-hint">
+            {launch.app === 'hub' ? 'Nine apps' : 'Part of Facet: nine apps'} for browsing, video, files, code, images, PDFs, archives, music and email.
+          </div>
         </div>
       </section>
       <section>
         <UpdateSettings />
       </section>
     </div>
+  )
+}
+
+function HubSettings() {
+  const settings = useStore((s) => s.settings)
+  const update = useStore((s) => s.updateSettings)
+  const [status, setStatus] = useState<HubStatus | null>(null)
+  const [cleared, setCleared] = useState(false)
+  useEffect(() => {
+    window.facet.hub.status().then(setStatus)
+  }, [settings.hubShortcut])
+  const label = status?.shortcutLabel ?? 'Win+Alt+F'
+  return (
+    <section>
+      <h2>Facet launcher</h2>
+      <Row label={`Open with ${label}`} hint={status?.shortcutError ?? 'Or click Facet in the tray, by the clock.'}>
+        <Toggle label={`Open with ${label}`} value={settings.hubShortcut} onChange={(v) => update({ hubShortcut: v })} />
+      </Row>
+      <Row
+        label="Start with Windows"
+        hint={status && !status.installed ? 'Works in the installed app.' : 'Facet waits in the tray, ready for the shortcut.'}
+      >
+        <Toggle label="Start with Windows" value={settings.hubAtLogin} onChange={(v) => update({ hubAtLogin: v })} />
+      </Row>
+      <Row label="Recent items" hint="The apps note the folders, files and projects you open, for this list. Auralis and Elaris never add anything.">
+        <Toggle label="Recent items" value={settings.recentItems} onChange={(v) => update({ recentItems: v })} />
+      </Row>
+      <Row label="Clear the recent list" hint={cleared ? 'Cleared.' : 'Removes everything in it now.'}>
+        <button className="btn" onClick={() => window.facet.recent.clear().then(() => setCleared(true))}>
+          Clear
+        </button>
+      </Row>
+      <Row label="Quit Facet" hint="Closes the launcher; your apps stay open. Open Facet from Start to bring it back.">
+        <button className="btn" onClick={() => window.facet.hub.quit()}>
+          Quit
+        </button>
+      </Row>
+    </section>
   )
 }
 

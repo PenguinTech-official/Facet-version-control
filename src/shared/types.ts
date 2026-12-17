@@ -1,15 +1,17 @@
 import type { SearchEngineId } from './browser'
 
 /** Facet is a family of separate apps that share one install. */
-export type AppId = 'browser' | 'player' | 'editor' | 'files' | 'archiver' | 'images' | 'pdf' | 'music' | 'mail'
+export type AppId = 'browser' | 'player' | 'editor' | 'files' | 'archiver' | 'images' | 'pdf' | 'music' | 'mail' | 'hub'
 /** @deprecated old name, same thing */
 export type ModuleId = AppId
 
-export const APP_IDS: readonly AppId[] = ['browser', 'player', 'files', 'editor', 'music', 'mail', 'images', 'pdf', 'archiver']
+export const APP_IDS: readonly AppId[] = ['browser', 'player', 'files', 'editor', 'music', 'mail', 'images', 'pdf', 'archiver', 'hub']
+/** The nine apps, without the Hub (Facet's launcher). */
+export const SUITE_APPS: readonly AppId[] = APP_IDS.filter((id) => id !== 'hub')
 export const MODULE_IDS = APP_IDS
 
 /** The app names also work as ids on the command line: --app=veyra is --app=player. */
-export const APP_ALIASES: Record<string, AppId> = { auralis: 'browser', veyra: 'player', vexa: 'files', devora: 'editor', zyvera: 'archiver', lumora: 'images', docura: 'pdf', sonora: 'music', elaris: 'mail' }
+export const APP_ALIASES: Record<string, AppId> = { auralis: 'browser', veyra: 'player', vexa: 'files', devora: 'editor', zyvera: 'archiver', lumora: 'images', docura: 'pdf', sonora: 'music', elaris: 'mail', facet: 'hub' }
 
 /** Turns an id or an app name ("Veyra", "player") into an app id. */
 export function toAppId(value: unknown): AppId | null {
@@ -25,7 +27,7 @@ export const isModuleId = isAppId
 
 export interface AppInfo {
   id: AppId
-  /** Full name, as on the Start menu: "Facet Veyra". */
+  /** The name on the Start menu, the desktop and the window: "Veyra" (until 0.2: "Facet Veyra"). */
   name: string
   /** The name alone: "Veyra". */
   short: string
@@ -38,15 +40,16 @@ export interface AppInfo {
 }
 
 export const APPS: Record<AppId, AppInfo> = {
-  browser: { id: 'browser', name: 'Facet Auralis', short: 'Auralis', kind: 'Browser', aumid: 'app.facet.browser', tagline: 'Private browsing with a built-in adblocker', color: '#8B7BFF' },
-  player: { id: 'player', name: 'Facet Veyra', short: 'Veyra', kind: 'Video player', aumid: 'app.facet.player', tagline: 'Video and audio in almost any format', color: '#22D3EE' },
-  files: { id: 'files', name: 'Facet Vexa', short: 'Vexa', kind: 'File manager', aumid: 'app.facet.files', tagline: 'Browse, preview and manage your files', color: '#F59E0B' },
-  editor: { id: 'editor', name: 'Facet Devora', short: 'Devora', kind: 'Code editor', aumid: 'app.facet.editor', tagline: 'Code editor with a terminal and Markdown preview', color: '#0EA5E9' },
-  images: { id: 'images', name: 'Facet Lumora', short: 'Lumora', kind: 'Image viewer', aumid: 'app.facet.images', tagline: 'Photos and images, with zoom and slideshow', color: '#10B981' },
-  pdf: { id: 'pdf', name: 'Facet Docura', short: 'Docura', kind: 'PDF viewer', aumid: 'app.facet.pdf', tagline: 'Read, search and print PDFs', color: '#F43F5E' },
-  archiver: { id: 'archiver', name: 'Facet Zyvera', short: 'Zyvera', kind: 'Archive manager', aumid: 'app.facet.archiver', tagline: 'ZIP, 7z, RAR and more: open, extract and create', color: '#EC4899' },
-  music: { id: 'music', name: 'Facet Sonora', short: 'Sonora', kind: 'Music player', aumid: 'app.facet.music', tagline: 'Your music library, playlists and a mini player', color: '#F97316' },
-  mail: { id: 'mail', name: 'Facet Elaris', short: 'Elaris', kind: 'Email', aumid: 'app.facet.mail', tagline: 'Email for Outlook, Gmail and your own mail server', color: '#6366F1' }
+  browser: { id: 'browser', name: 'Auralis', short: 'Auralis', kind: 'Browser', aumid: 'app.facet.browser', tagline: 'Private browsing with a built-in adblocker', color: '#8B7BFF' },
+  player: { id: 'player', name: 'Veyra', short: 'Veyra', kind: 'Video player', aumid: 'app.facet.player', tagline: 'Video and audio in almost any format', color: '#22D3EE' },
+  files: { id: 'files', name: 'Vexa', short: 'Vexa', kind: 'File manager', aumid: 'app.facet.files', tagline: 'Browse, preview and manage your files', color: '#F59E0B' },
+  editor: { id: 'editor', name: 'Devora', short: 'Devora', kind: 'Code editor', aumid: 'app.facet.editor', tagline: 'Code editor with a terminal and Markdown preview', color: '#0EA5E9' },
+  images: { id: 'images', name: 'Lumora', short: 'Lumora', kind: 'Image viewer', aumid: 'app.facet.images', tagline: 'Photos and images, with zoom and slideshow', color: '#10B981' },
+  pdf: { id: 'pdf', name: 'Docura', short: 'Docura', kind: 'PDF viewer', aumid: 'app.facet.pdf', tagline: 'Read, search and print PDFs', color: '#F43F5E' },
+  archiver: { id: 'archiver', name: 'Zyvera', short: 'Zyvera', kind: 'Archive manager', aumid: 'app.facet.archiver', tagline: 'ZIP, 7z, RAR and more: open, extract and create', color: '#EC4899' },
+  music: { id: 'music', name: 'Sonora', short: 'Sonora', kind: 'Music player', aumid: 'app.facet.music', tagline: 'Your music library, playlists and a mini player', color: '#F97316' },
+  mail: { id: 'mail', name: 'Elaris', short: 'Elaris', kind: 'Email', aumid: 'app.facet.mail', tagline: 'Email for Outlook, Gmail and your own mail server', color: '#6366F1' },
+  hub: { id: 'hub', name: 'Facet', short: 'Facet', kind: 'Launcher', aumid: 'app.facet.hub', tagline: 'Open your apps and recent files from one place', color: '#7C6BFF' }
 }
 
 export type ThemePref = 'dark' | 'light' | 'system'
@@ -115,6 +118,14 @@ export interface Settings {
   editorAutoSave: boolean
   /** Shell for the terminal; empty picks PowerShell 7, then Windows PowerShell. */
   editorShell: string
+
+  // ----- Hub -----
+  /** The apps note what you open (folders, files, projects) for the Hub's recent list. */
+  recentItems: boolean
+  /** Win+Alt+F opens the Hub. */
+  hubShortcut: boolean
+  /** The Hub starts with Windows (in the tray). */
+  hubAtLogin: boolean
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -148,12 +159,17 @@ export const DEFAULT_SETTINGS: Settings = {
   editorWordWrap: false,
   editorMinimap: true,
   editorAutoSave: false,
+  recentItems: true,
+  hubShortcut: true,
+  hubAtLogin: false,
   editorShell: ''
 }
 
 /** What this window is: which app, and any files it was asked to open. */
 export interface LaunchInfo {
   app: AppId
+  /** The Hub has two pages: the launcher flyout and its settings window. */
+  view?: 'flyout' | 'settings'
   files: string[]
   platform: NodeJS.Platform
   version: string

@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Facet">
+  <rect x="16" y="16" width="480" height="480" rx="112" fill="#12122A"/>
+  <g transform="translate(256 256) scale(3.1) translate(-50 -54)">
+    <polygon points="4,38 30,14 40,38" fill="#A855F7"/>
+    <polygon points="30,14 70,14 60,38 40,38" fill="#C4B5FD"/>
+    <polygon points="70,14 96,38 60,38" fill="#22D3EE"/>
+    <polygon points="4,38 40,38 50,94" fill="#6D5BFF"/>
+    <polygon points="40,38 60,38 50,94" fill="#8B7BFF"/>
+    <polygon points="60,38 96,38 50,94" fill="#0EA5E9"/>
+  </g>
+</svg>

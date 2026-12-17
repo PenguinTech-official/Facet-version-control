@@ -1,5 +1,5 @@
 // Renders every resources/icons/*.svg to a 512px .png and a multi-size .ico next to it.
-// Run with: npm run icons
+// Run with: npm run icons (or npm run icons -- hub for one)
 const { app, BrowserWindow } = require('electron')
 const { readFileSync, readdirSync, writeFileSync } = require('node:fs')
 const { join } = require('node:path')
@@ -30,7 +30,9 @@ function buildIco(pngs) {
 app.disableHardwareAcceleration()
 app.whenReady().then(async () => {
   const win = new BrowserWindow({ width: SIZE, height: SIZE, show: false, frame: false, transparent: true, useContentSize: true, webPreferences: { offscreen: true } })
-  for (const file of readdirSync(dir).filter((f) => f.endsWith('.svg'))) {
+  // `npm run icons -- hub` renders only the icons named; with no names, all of them.
+  const only = process.argv.slice(2).filter((a) => !a.startsWith('-') && !a.endsWith('.cjs') && !a.endsWith('.js') && !/[\\/]/.test(a))
+  for (const file of readdirSync(dir).filter((f) => f.endsWith('.svg') && (!only.length || only.includes(f.replace(/\.svg$/, ''))))) {
     const svg = readFileSync(join(dir, file), 'utf8').replace('<svg ', `<svg width="${SIZE}" height="${SIZE}" `)
     await win.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(`<html><body style="margin:0;background:transparent;overflow:hidden">${svg}</body></html>`))
     await new Promise((r) => setTimeout(r, 250))

@@ -229,6 +229,19 @@ Measured with a 20,200-item folder:
   FontFace from facet-media:, so the page CSP's font-src now allows facet-media:.
   Tested on generated files: a .docx with headings, list and tab; a two-sheet .xlsx; a three-slide .pptx; a TTF; a
   binary file (skipped). Search inside files found all five files with "budget" in 86 ms.
+- Facet launcher (the Hub, option B: a flyout) and new names. The apps are called by their own names ("Vexa");
+  the Hub is "Facet" (app id hub, --app=hub). main/hub.ts: a frameless flyout (hidden on blur, Alt+F4 hides), a
+  tray icon with a menu, a global shortcut (Win+Alt+F, else Win+Alt+Space, else Ctrl+Alt+Space: on this PC the first
+  and last were taken), start with Windows via setLoginItemSettings (named app.facet.hub, removed by the uninstaller),
+  and a settings window (SettingsPage with a "Facet launcher" section). main/recent.ts: one shared recent.json
+  (15 per app, 120 in all, written whole through a temp file); Vexa, Zyvera, Devora, Docura, Lumora, Veyra and Sonora
+  add to it, Auralis and Elaris never. The Hub doesn't take the update-checking job (its prompt would go unseen); it
+  checks quietly when the flyout opens. Installer: registry names (RegisteredApplications, StartMenuInternet) keep
+  the 0.2 "Facet X" names so Windows keeps default-app choices; 0.2 shortcuts are removed and a desktop shortcut that
+  existed under the old name is kept under the new one.
+- Fixed: WhatsApp Web said Auralis needs "Chrome 100+". The user agent still carried the app's name ("Facet
+  Auralis/0.2.2"); the cleanup only removed "Facet/x". It now removes anything between the engine and Chrome/.
+- Fixed while testing the Hub: the flyout (no title bar overlay) made the theme's title bar call throw in main.
 
 ### Version 0.2.0 ✅ (13 Dec 2026)
 Each step was shown as a mockup first and built after the user picked an option.

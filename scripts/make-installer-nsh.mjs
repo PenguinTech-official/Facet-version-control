@@ -3,12 +3,19 @@
 // Run by `npm run dist`. Names come from src/shared/types.ts and extensions from src/shared/media.ts.
 import { writeFileSync } from 'node:fs'
 import { AUDIO_EXTS, IMAGE_EXTS, VIDEO_EXTS, TEXT_EXTS } from '../src/shared/media.ts'
-import { APP_IDS, APPS as INFO } from '../src/shared/types.ts'
+import { APP_IDS, APPS as INFO, SUITE_APPS } from '../src/shared/types.ts'
 
 const APPS = APP_IDS.map((id) => [id, INFO[id].name, `${INFO[id].kind}: ${INFO[id].tagline}`])
 const NAME = Object.fromEntries(APP_IDS.map((id) => [id, INFO[id].name]))
-/** Shortcut and registry names used by earlier versions, removed on upgrade. */
+/**
+ * Registry names (RegisteredApplications, the StartMenuInternet key) keep the 0.2 names ("Facet Auralis"): Windows
+ * ties the person's default-app choices to them. What people see (shortcuts, ApplicationName, menus) uses the new names.
+ */
+const REG = Object.fromEntries(SUITE_APPS.map((id) => [id, `Facet ${INFO[id].short}`]))
+/** Shortcut and registry names used by 0.1, removed on upgrade. */
 const OLD_NAMES = ['Facet Browser', 'Facet Player', 'Facet Files', 'Facet Editor']
+/** Shortcut names used by 0.2 ("Facet Vexa"), removed on upgrade. */
+const OLD_SHORTCUTS = REG
 const EXE = '$INSTDIR\\${APP_EXECUTABLE_FILENAME}'
 const ICON = (id) => `$INSTDIR\\resources\\icons\\${id}.ico`
 const L = []
@@ -54,6 +61,7 @@ for (const [id, name] of APPS) {
   add(`  ReadRegStr $R0 SHCTX "${SHORTCUT_KEY}" "${id}"`)
   add('  ${If} $R0 == ""')
   add(`    \${If} \${FileExists} "$DESKTOP\\${name}.lnk"`)
+  if (OLD_SHORTCUTS[id]) add(`    \${OrIf} \${FileExists} "$DESKTOP\\${OLD_SHORTCUTS[id]}.lnk"`)
   add(`      StrCpy $R0 "1"`)
   add('    ${Else}')
   add(`      StrCpy $R0 "${DESKTOP_DEFAULT.has(id) ? 1 : 0}"`)
@@ -83,7 +91,7 @@ add('  Pop $0')
 APPS.forEach(([id, name], i) => {
   const col = i % 3
   const row = Math.floor(i / 3)
-  add(`  \${NSD_CreateCheckbox} ${col * 33}% ${26 + row * 18}u 32% 14u "${name.replace(/^Facet /, '')}"`)
+  add(`  \${NSD_CreateCheckbox} ${col * 33}% ${26 + row * 18}u 32% 14u "${id === 'hub' ? 'Facet launcher' : name}"`)
   add(`  Pop $FacetBox_${id}`)
   add(`  \${If} $FacetDesk_${id} == "1"`)
   add(`    \${NSD_Check} $FacetBox_${id}`)
@@ -121,6 +129,10 @@ for (const old of OLD_NAMES) {
   add(`  DeleteRegValue SHCTX "Software\\RegisteredApplications" "${old}"`)
 }
 add('  DeleteRegKey SHCTX "Software\\Clients\\StartMenuInternet\\Facet Browser"')
+for (const old of Object.values(OLD_SHORTCUTS)) {
+  add(`  Delete "$SMPROGRAMS\\Facet\\${old}.lnk"`)
+  add(`  Delete "$DESKTOP\\${old}.lnk"`)
+}
 add()
 add('  ; ---------- shortcuts: one per app ----------')
 add('  CreateDirectory "$SMPROGRAMS\\Facet"')
@@ -150,11 +162,11 @@ for (const [progId, app, label, exts] of TYPES) {
 }
 add()
 add('  ; ---------- Default apps: Player and Browser can be chosen in Windows Settings ----------')
-for (const [id, name, desc] of APPS.filter(([id]) => id !== 'files')) {
+for (const [id, name, desc] of APPS.filter(([id]) => id !== 'files' && id !== 'hub')) {
   add(`  WriteRegStr SHCTX "Software\\Facet\\${id}\\Capabilities" "ApplicationName" "${name}"`)
   add(`  WriteRegStr SHCTX "Software\\Facet\\${id}\\Capabilities" "ApplicationDescription" "${desc}"`)
   add(`  WriteRegStr SHCTX "Software\\Facet\\${id}\\Capabilities" "ApplicationIcon" "${ICON(id)},0"`)
-  add(`  WriteRegStr SHCTX "Software\\RegisteredApplications" "${name}" "Software\\Facet\\${id}\\Capabilities"`)
+  add(`  WriteRegStr SHCTX "Software\\RegisteredApplications" "${REG[id]}" "Software\\Facet\\${id}\\Capabilities"`)
 }
 add(`  ; Web links (http/https) for ${NAME.browser}`)
 add(`  WriteRegStr SHCTX "Software\\Classes\\Facet.Browser.URL" "" "${NAME.browser} URL"`)
@@ -169,14 +181,14 @@ add('  WriteRegStr SHCTX "Software\\Classes\\Facet.Mail.URL" "URL Protocol" ""')
 add(`  WriteRegStr SHCTX "Software\\Classes\\Facet.Mail.URL\\DefaultIcon" "" "${ICON('mail')},0"`)
 add(`  WriteRegStr SHCTX "Software\\Classes\\Facet.Mail.URL\\shell\\open\\command" "" '"${EXE}" --app=mail "%1"'`)
 add('  WriteRegStr SHCTX "Software\\Facet\\mail\\Capabilities\\URLAssociations" "mailto" "Facet.Mail.URL"')
-add(`  WriteRegStr SHCTX "Software\\Clients\\StartMenuInternet\\${NAME.browser}" "" "${NAME.browser}"`)
-add(`  WriteRegStr SHCTX "Software\\Clients\\StartMenuInternet\\${NAME.browser}\\DefaultIcon" "" "${ICON('browser')},0"`)
-add(`  WriteRegStr SHCTX "Software\\Clients\\StartMenuInternet\\${NAME.browser}\\shell\\open\\command" "" '"${EXE}" --app=browser'`)
-add(`  WriteRegStr SHCTX "Software\\Clients\\StartMenuInternet\\${NAME.browser}\\Capabilities" "ApplicationName" "${NAME.browser}"`)
-add(`  WriteRegStr SHCTX "Software\\Clients\\StartMenuInternet\\${NAME.browser}\\Capabilities" "ApplicationDescription" "${INFO.browser.tagline}"`)
-add(`  WriteRegStr SHCTX "Software\\Clients\\StartMenuInternet\\${NAME.browser}\\Capabilities" "ApplicationIcon" "${ICON('browser')},0"`)
-add(`  WriteRegStr SHCTX "Software\\Clients\\StartMenuInternet\\${NAME.browser}\\Capabilities\\URLAssociations" "http" "Facet.Browser.URL"`)
-add(`  WriteRegStr SHCTX "Software\\Clients\\StartMenuInternet\\${NAME.browser}\\Capabilities\\URLAssociations" "https" "Facet.Browser.URL"`)
+add(`  WriteRegStr SHCTX "Software\\Clients\\StartMenuInternet\\${REG.browser}" "" "${NAME.browser}"`)
+add(`  WriteRegStr SHCTX "Software\\Clients\\StartMenuInternet\\${REG.browser}\\DefaultIcon" "" "${ICON('browser')},0"`)
+add(`  WriteRegStr SHCTX "Software\\Clients\\StartMenuInternet\\${REG.browser}\\shell\\open\\command" "" '"${EXE}" --app=browser'`)
+add(`  WriteRegStr SHCTX "Software\\Clients\\StartMenuInternet\\${REG.browser}\\Capabilities" "ApplicationName" "${NAME.browser}"`)
+add(`  WriteRegStr SHCTX "Software\\Clients\\StartMenuInternet\\${REG.browser}\\Capabilities" "ApplicationDescription" "${INFO.browser.tagline}"`)
+add(`  WriteRegStr SHCTX "Software\\Clients\\StartMenuInternet\\${REG.browser}\\Capabilities" "ApplicationIcon" "${ICON('browser')},0"`)
+add(`  WriteRegStr SHCTX "Software\\Clients\\StartMenuInternet\\${REG.browser}\\Capabilities\\URLAssociations" "http" "Facet.Browser.URL"`)
+add(`  WriteRegStr SHCTX "Software\\Clients\\StartMenuInternet\\${REG.browser}\\Capabilities\\URLAssociations" "https" "Facet.Browser.URL"`)
 add()
 add(`  ; ---------- "Open in ${NAME.files}" on folders and drives ----------`)
 for (const key of ['Directory', 'Directory\\Background', 'Drive']) {
@@ -235,8 +247,10 @@ for (const [progId, , , exts] of TYPES) {
 }
 add('  DeleteRegKey SHCTX "Software\\Classes\\Facet.Browser.URL"')
 add('  DeleteRegKey SHCTX "Software\\Classes\\Facet.Mail.URL"')
-add(`  DeleteRegKey SHCTX "Software\\Clients\\StartMenuInternet\\${NAME.browser}"`)
-for (const [, name] of APPS) add(`  DeleteRegValue SHCTX "Software\\RegisteredApplications" "${name}"`)
+add(`  DeleteRegKey SHCTX "Software\\Clients\\StartMenuInternet\\${REG.browser}"`)
+for (const id of SUITE_APPS) add(`  DeleteRegValue SHCTX "Software\\RegisteredApplications" "${REG[id]}"`)
+add('  ; Facet (the launcher) set to start with Windows')
+add(`  DeleteRegValue HKCU "Software\\Microsoft\\Windows\\CurrentVersion\\Run" "${INFO.hub.aumid}"`)
 add('  DeleteRegKey SHCTX "Software\\Facet"')
 for (const key of ['Directory', 'Directory\\Background', 'Drive']) add(`  DeleteRegKey SHCTX "Software\\Classes\\${key}\\shell\\FacetFiles"`)
 add("  System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'")

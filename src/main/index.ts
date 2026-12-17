@@ -29,7 +29,8 @@ const SIZES: Record<AppId, [number, number]> = {
   pdf: [1000, 900],
   archiver: [960, 640],
   music: [1060, 700],
-  mail: [1240, 800]
+  mail: [1240, 800],
+  hub: [720, 680] // the Hub's settings window (its flyout is sized in hub.ts)
 }
 /** Apps that keep one window and open new files in it (the others open a new window per launch). */
 const SINGLE_WINDOW = new Set<AppId>(['player', 'images', 'music', 'mail'])
@@ -45,6 +46,10 @@ const isFolder = (p: string): boolean => {
 }
 
 const launchFiles = new Map<number, string[]>()
+/** Which Hub page a window shows. */
+const views = new Map<number, 'flyout' | 'settings'>()
+let hubSettings: BrowserWindow | null = null
+let hubShow: ((near: null) => void) | null = null
 /** Windows whose page has unsaved work (see IPC.setCloseGuard). */
 const guarded = new Set<number>()
 
@@ -68,6 +73,8 @@ if (!app.requestSingleInstanceLock({ app: appId })) {
   Menu.setApplicationMenu(null) // no default menu: faster startup, shortcuts are our own
 
   app.on('second-instance', (_event, argv, cwd) => {
+    // The Hub again (Start menu, desktop): show its flyout.
+    if (appId === 'hub') return hubShow?.(null)
     const again = parseArgs(argv, cwd)
     openApp(appId, again.files, true)
   })
@@ -76,16 +83,23 @@ if (!app.requestSingleInstanceLock({ app: appId })) {
     loadSettings()
     migrateOldData()
     registerIpc()
+    ;(await import('./recent')).setupRecent(appId)
     // Load only what this app needs.
     if (appId === 'browser') (await import('./browser')).setupBrowser()
-    if (appId !== 'browser') (await import('./media')).setupMedia() // Devora uses it for images in Markdown previews
-    if (appId !== 'browser') (await import('./fs')).setupFs()
+    if (appId !== 'browser' && appId !== 'hub') (await import('./media')).setupMedia() // Devora uses it for images in Markdown previews
+    if (appId !== 'browser' && appId !== 'hub') (await import('./fs')).setupFs()
     if (appId === 'files') (await import('./search')).setupSearch()
     if (appId === 'files') (await import('./contentSearch')).setupContentSearch()
     if (appId === 'editor') (await import('./editor')).setupEditor()
     if (appId === 'music') (await import('./music')).setupMusic()
     if (appId === 'mail') (await import('./mail')).setupMail()
     ;(await import('./updates')).setupUpdates(appId)
+    if (appId === 'hub') {
+      const hub = await import('./hub')
+      hub.setupHub({ load: loadUi, openSettings: openHubSettings }, process.argv.includes('--hidden'))
+      hubShow = hub.showFlyout
+      return
+    }
     createWindow(args.files)
     if (appId === 'browser') (await import('./drm')).setupDrm()
   })
@@ -127,7 +141,26 @@ function isDark(): boolean {
   return theme === 'dark' || (theme === 'system' && nativeTheme.shouldUseDarkColors)
 }
 
-function createWindow(files: string[]): BrowserWindow {
+/** The Hub's settings: one window, brought to the front if it's open. */
+function openHubSettings(): void {
+  if (hubSettings && !hubSettings.isDestroyed()) {
+    if (hubSettings.isMinimized()) hubSettings.restore()
+    hubSettings.focus()
+    return
+  }
+  hubSettings = createWindow([], 'settings')
+}
+
+/** Loads the UI into a window (the Hub tells it which page). */
+function loadUi(win: BrowserWindow, view?: 'flyout' | 'settings'): void {
+  const id = win.webContents.id
+  if (view) views.set(id, view)
+  win.on('closed', () => views.delete(id))
+  if (!app.isPackaged && process.env.ELECTRON_RENDERER_URL) win.loadURL(process.env.ELECTRON_RENDERER_URL)
+  else win.loadFile(join(__dirname, '../renderer/index.html'))
+}
+
+function createWindow(files: string[], view?: 'settings'): BrowserWindow {
   const settings = getSettings()
   const dark = isDark()
   const saved = BrowserWindow.getAllWindows().length === 0 ? settings.windowBounds[appId] : undefined
@@ -226,8 +259,7 @@ function createWindow(files: string[]): BrowserWindow {
     if (/^https?:\/\//i.test(url)) openApp('browser', [url])
   })
 
-  if (!app.isPackaged && process.env.ELECTRON_RENDERER_URL) win.loadURL(process.env.ELECTRON_RENDERER_URL)
-  else win.loadFile(join(__dirname, '../renderer/index.html'))
+  loadUi(win, view)
 
   // On a first run, antivirus scanning can stall the very first page load; try once more if it hangs.
   const watchdog = setTimeout(() => {
@@ -273,6 +305,7 @@ export function openApp(id: AppId, files: string[] = [], relaunch = false): void
 function registerIpc(): void {
   ipcMain.handle(IPC.getLaunch, (e): LaunchInfo => ({
     app: appId,
+    view: views.get(e.sender.id),
     files: launchFiles.get(e.sender.id) ?? [],
     platform: process.platform,
     version: app.getVersion()
@@ -289,8 +322,14 @@ function registerIpc(): void {
     const win = BrowserWindow.fromWebContents(e.sender)
     if (!win || process.platform === 'darwin') return
     if (typeof colors?.color !== 'string' || typeof colors?.symbolColor !== 'string') return
+    // The Hub's flyout has no title bar (and its own background).
+    if (views.get(e.sender.id) === 'flyout') return
     win.setBackgroundColor(colors.color)
-    win.setTitleBarOverlay({ color: colors.color, symbolColor: colors.symbolColor, height: TITLE_BAR_HEIGHT })
+    try {
+      win.setTitleBarOverlay({ color: colors.color, symbolColor: colors.symbolColor, height: TITLE_BAR_HEIGHT })
+    } catch {
+      /* a window without the overlay */
+    }
   })
   ipcMain.on(IPC.setCloseGuard, (e, on: unknown) => {
     if (on === true) guarded.add(e.sender.id)

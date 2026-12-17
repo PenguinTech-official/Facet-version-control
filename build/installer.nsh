@@ -14,6 +14,7 @@ Var FacetDesk_mail
 Var FacetDesk_images
 Var FacetDesk_pdf
 Var FacetDesk_archiver
+Var FacetDesk_hub
 Var FacetBox_browser
 Var FacetBox_player
 Var FacetBox_files
@@ -23,6 +24,7 @@ Var FacetBox_mail
 Var FacetBox_images
 Var FacetBox_pdf
 Var FacetBox_archiver
+Var FacetBox_hub
 Var FacetIsUpdate
 
 !macro customInit
@@ -35,7 +37,8 @@ Var FacetIsUpdate
   ; else the defaults.
   ReadRegStr $R0 SHCTX "Software\Facet\Shortcuts" "browser"
   ${If} $R0 == ""
-    ${If} ${FileExists} "$DESKTOP\Facet Auralis.lnk"
+    ${If} ${FileExists} "$DESKTOP\Auralis.lnk"
+    ${OrIf} ${FileExists} "$DESKTOP\Facet Auralis.lnk"
       StrCpy $R0 "1"
     ${Else}
       StrCpy $R0 "1"
@@ -44,7 +47,8 @@ Var FacetIsUpdate
   StrCpy $FacetDesk_browser $R0
   ReadRegStr $R0 SHCTX "Software\Facet\Shortcuts" "player"
   ${If} $R0 == ""
-    ${If} ${FileExists} "$DESKTOP\Facet Veyra.lnk"
+    ${If} ${FileExists} "$DESKTOP\Veyra.lnk"
+    ${OrIf} ${FileExists} "$DESKTOP\Facet Veyra.lnk"
       StrCpy $R0 "1"
     ${Else}
       StrCpy $R0 "0"
@@ -53,7 +57,8 @@ Var FacetIsUpdate
   StrCpy $FacetDesk_player $R0
   ReadRegStr $R0 SHCTX "Software\Facet\Shortcuts" "files"
   ${If} $R0 == ""
-    ${If} ${FileExists} "$DESKTOP\Facet Vexa.lnk"
+    ${If} ${FileExists} "$DESKTOP\Vexa.lnk"
+    ${OrIf} ${FileExists} "$DESKTOP\Facet Vexa.lnk"
       StrCpy $R0 "1"
     ${Else}
       StrCpy $R0 "1"
@@ -62,7 +67,8 @@ Var FacetIsUpdate
   StrCpy $FacetDesk_files $R0
   ReadRegStr $R0 SHCTX "Software\Facet\Shortcuts" "editor"
   ${If} $R0 == ""
-    ${If} ${FileExists} "$DESKTOP\Facet Devora.lnk"
+    ${If} ${FileExists} "$DESKTOP\Devora.lnk"
+    ${OrIf} ${FileExists} "$DESKTOP\Facet Devora.lnk"
       StrCpy $R0 "1"
     ${Else}
       StrCpy $R0 "0"
@@ -71,7 +77,8 @@ Var FacetIsUpdate
   StrCpy $FacetDesk_editor $R0
   ReadRegStr $R0 SHCTX "Software\Facet\Shortcuts" "music"
   ${If} $R0 == ""
-    ${If} ${FileExists} "$DESKTOP\Facet Sonora.lnk"
+    ${If} ${FileExists} "$DESKTOP\Sonora.lnk"
+    ${OrIf} ${FileExists} "$DESKTOP\Facet Sonora.lnk"
       StrCpy $R0 "1"
     ${Else}
       StrCpy $R0 "0"
@@ -80,7 +87,8 @@ Var FacetIsUpdate
   StrCpy $FacetDesk_music $R0
   ReadRegStr $R0 SHCTX "Software\Facet\Shortcuts" "mail"
   ${If} $R0 == ""
-    ${If} ${FileExists} "$DESKTOP\Facet Elaris.lnk"
+    ${If} ${FileExists} "$DESKTOP\Elaris.lnk"
+    ${OrIf} ${FileExists} "$DESKTOP\Facet Elaris.lnk"
       StrCpy $R0 "1"
     ${Else}
       StrCpy $R0 "1"
@@ -89,7 +97,8 @@ Var FacetIsUpdate
   StrCpy $FacetDesk_mail $R0
   ReadRegStr $R0 SHCTX "Software\Facet\Shortcuts" "images"
   ${If} $R0 == ""
-    ${If} ${FileExists} "$DESKTOP\Facet Lumora.lnk"
+    ${If} ${FileExists} "$DESKTOP\Lumora.lnk"
+    ${OrIf} ${FileExists} "$DESKTOP\Facet Lumora.lnk"
       StrCpy $R0 "1"
     ${Else}
       StrCpy $R0 "0"
@@ -98,7 +107,8 @@ Var FacetIsUpdate
   StrCpy $FacetDesk_images $R0
   ReadRegStr $R0 SHCTX "Software\Facet\Shortcuts" "pdf"
   ${If} $R0 == ""
-    ${If} ${FileExists} "$DESKTOP\Facet Docura.lnk"
+    ${If} ${FileExists} "$DESKTOP\Docura.lnk"
+    ${OrIf} ${FileExists} "$DESKTOP\Facet Docura.lnk"
       StrCpy $R0 "1"
     ${Else}
       StrCpy $R0 "0"
@@ -107,13 +117,23 @@ Var FacetIsUpdate
   StrCpy $FacetDesk_pdf $R0
   ReadRegStr $R0 SHCTX "Software\Facet\Shortcuts" "archiver"
   ${If} $R0 == ""
-    ${If} ${FileExists} "$DESKTOP\Facet Zyvera.lnk"
+    ${If} ${FileExists} "$DESKTOP\Zyvera.lnk"
+    ${OrIf} ${FileExists} "$DESKTOP\Facet Zyvera.lnk"
       StrCpy $R0 "1"
     ${Else}
       StrCpy $R0 "0"
     ${EndIf}
   ${EndIf}
   StrCpy $FacetDesk_archiver $R0
+  ReadRegStr $R0 SHCTX "Software\Facet\Shortcuts" "hub"
+  ${If} $R0 == ""
+    ${If} ${FileExists} "$DESKTOP\Facet.lnk"
+      StrCpy $R0 "1"
+    ${Else}
+      StrCpy $R0 "0"
+    ${EndIf}
+  ${EndIf}
+  StrCpy $FacetDesk_hub $R0
 !macroend
 
 ; Inserted where the installer pages are declared (after MUI is loaded), so the page code lives in it.
@@ -178,7 +198,12 @@ Function FacetShortcutsPage
   ${If} $FacetDesk_archiver == "1"
     ${NSD_Check} $FacetBox_archiver
   ${EndIf}
-  ${NSD_CreateLabel} 0 84u 100% 24u "You can change this later: right-click an app in Start and pick Pin to taskbar, or drag it to the desktop."
+  ${NSD_CreateCheckbox} 0% 80u 32% 14u "Facet"
+  Pop $FacetBox_hub
+  ${If} $FacetDesk_hub == "1"
+    ${NSD_Check} $FacetBox_hub
+  ${EndIf}
+  ${NSD_CreateLabel} 0 102u 100% 24u "You can change this later: right-click an app in Start and pick Pin to taskbar, or drag it to the desktop."
   Pop $0
   nsDialogs::Show
 FunctionEnd
@@ -238,6 +263,12 @@ Function FacetShortcutsLeave
   ${Else}
     StrCpy $FacetDesk_archiver "0"
   ${EndIf}
+  ${NSD_GetState} $FacetBox_hub $R0
+  ${If} $R0 == ${BST_CHECKED}
+    StrCpy $FacetDesk_hub "1"
+  ${Else}
+    StrCpy $FacetDesk_hub "0"
+  ${EndIf}
 FunctionEnd
 !macroend
 !endif
@@ -263,96 +294,123 @@ FunctionEnd
   Delete "$DESKTOP\Facet Editor.lnk"
   DeleteRegValue SHCTX "Software\RegisteredApplications" "Facet Editor"
   DeleteRegKey SHCTX "Software\Clients\StartMenuInternet\Facet Browser"
+  Delete "$SMPROGRAMS\Facet\Facet Auralis.lnk"
+  Delete "$DESKTOP\Facet Auralis.lnk"
+  Delete "$SMPROGRAMS\Facet\Facet Veyra.lnk"
+  Delete "$DESKTOP\Facet Veyra.lnk"
+  Delete "$SMPROGRAMS\Facet\Facet Vexa.lnk"
+  Delete "$DESKTOP\Facet Vexa.lnk"
+  Delete "$SMPROGRAMS\Facet\Facet Devora.lnk"
+  Delete "$DESKTOP\Facet Devora.lnk"
+  Delete "$SMPROGRAMS\Facet\Facet Sonora.lnk"
+  Delete "$DESKTOP\Facet Sonora.lnk"
+  Delete "$SMPROGRAMS\Facet\Facet Elaris.lnk"
+  Delete "$DESKTOP\Facet Elaris.lnk"
+  Delete "$SMPROGRAMS\Facet\Facet Lumora.lnk"
+  Delete "$DESKTOP\Facet Lumora.lnk"
+  Delete "$SMPROGRAMS\Facet\Facet Docura.lnk"
+  Delete "$DESKTOP\Facet Docura.lnk"
+  Delete "$SMPROGRAMS\Facet\Facet Zyvera.lnk"
+  Delete "$DESKTOP\Facet Zyvera.lnk"
 
   ; ---------- shortcuts: one per app ----------
   CreateDirectory "$SMPROGRAMS\Facet"
-  CreateShortCut "$SMPROGRAMS\Facet\Facet Auralis.lnk" "$INSTDIR\${APP_EXECUTABLE_FILENAME}" "--app=browser" "$INSTDIR\resources\icons\browser.ico" 0 SW_SHOWNORMAL "" "Browser: Private browsing with a built-in adblocker"
-  WinShell::SetLnkAUMI "$SMPROGRAMS\Facet\Facet Auralis.lnk" "app.facet.browser"
+  CreateShortCut "$SMPROGRAMS\Facet\Auralis.lnk" "$INSTDIR\${APP_EXECUTABLE_FILENAME}" "--app=browser" "$INSTDIR\resources\icons\browser.ico" 0 SW_SHOWNORMAL "" "Browser: Private browsing with a built-in adblocker"
+  WinShell::SetLnkAUMI "$SMPROGRAMS\Facet\Auralis.lnk" "app.facet.browser"
   ${If} $FacetDesk_browser == "1"
-    CreateShortCut "$DESKTOP\Facet Auralis.lnk" "$INSTDIR\${APP_EXECUTABLE_FILENAME}" "--app=browser" "$INSTDIR\resources\icons\browser.ico" 0 SW_SHOWNORMAL "" "Browser: Private browsing with a built-in adblocker"
-    WinShell::SetLnkAUMI "$DESKTOP\Facet Auralis.lnk" "app.facet.browser"
+    CreateShortCut "$DESKTOP\Auralis.lnk" "$INSTDIR\${APP_EXECUTABLE_FILENAME}" "--app=browser" "$INSTDIR\resources\icons\browser.ico" 0 SW_SHOWNORMAL "" "Browser: Private browsing with a built-in adblocker"
+    WinShell::SetLnkAUMI "$DESKTOP\Auralis.lnk" "app.facet.browser"
   ${Else}
-    Delete "$DESKTOP\Facet Auralis.lnk"
+    Delete "$DESKTOP\Auralis.lnk"
   ${EndIf}
   WriteRegStr SHCTX "Software\Facet\Shortcuts" "browser" $FacetDesk_browser
-  CreateShortCut "$SMPROGRAMS\Facet\Facet Veyra.lnk" "$INSTDIR\${APP_EXECUTABLE_FILENAME}" "--app=player" "$INSTDIR\resources\icons\player.ico" 0 SW_SHOWNORMAL "" "Video player: Video and audio in almost any format"
-  WinShell::SetLnkAUMI "$SMPROGRAMS\Facet\Facet Veyra.lnk" "app.facet.player"
+  CreateShortCut "$SMPROGRAMS\Facet\Veyra.lnk" "$INSTDIR\${APP_EXECUTABLE_FILENAME}" "--app=player" "$INSTDIR\resources\icons\player.ico" 0 SW_SHOWNORMAL "" "Video player: Video and audio in almost any format"
+  WinShell::SetLnkAUMI "$SMPROGRAMS\Facet\Veyra.lnk" "app.facet.player"
   ${If} $FacetDesk_player == "1"
-    CreateShortCut "$DESKTOP\Facet Veyra.lnk" "$INSTDIR\${APP_EXECUTABLE_FILENAME}" "--app=player" "$INSTDIR\resources\icons\player.ico" 0 SW_SHOWNORMAL "" "Video player: Video and audio in almost any format"
-    WinShell::SetLnkAUMI "$DESKTOP\Facet Veyra.lnk" "app.facet.player"
+    CreateShortCut "$DESKTOP\Veyra.lnk" "$INSTDIR\${APP_EXECUTABLE_FILENAME}" "--app=player" "$INSTDIR\resources\icons\player.ico" 0 SW_SHOWNORMAL "" "Video player: Video and audio in almost any format"
+    WinShell::SetLnkAUMI "$DESKTOP\Veyra.lnk" "app.facet.player"
   ${Else}
-    Delete "$DESKTOP\Facet Veyra.lnk"
+    Delete "$DESKTOP\Veyra.lnk"
   ${EndIf}
   WriteRegStr SHCTX "Software\Facet\Shortcuts" "player" $FacetDesk_player
-  CreateShortCut "$SMPROGRAMS\Facet\Facet Vexa.lnk" "$INSTDIR\${APP_EXECUTABLE_FILENAME}" "--app=files" "$INSTDIR\resources\icons\files.ico" 0 SW_SHOWNORMAL "" "File manager: Browse, preview and manage your files"
-  WinShell::SetLnkAUMI "$SMPROGRAMS\Facet\Facet Vexa.lnk" "app.facet.files"
+  CreateShortCut "$SMPROGRAMS\Facet\Vexa.lnk" "$INSTDIR\${APP_EXECUTABLE_FILENAME}" "--app=files" "$INSTDIR\resources\icons\files.ico" 0 SW_SHOWNORMAL "" "File manager: Browse, preview and manage your files"
+  WinShell::SetLnkAUMI "$SMPROGRAMS\Facet\Vexa.lnk" "app.facet.files"
   ${If} $FacetDesk_files == "1"
-    CreateShortCut "$DESKTOP\Facet Vexa.lnk" "$INSTDIR\${APP_EXECUTABLE_FILENAME}" "--app=files" "$INSTDIR\resources\icons\files.ico" 0 SW_SHOWNORMAL "" "File manager: Browse, preview and manage your files"
-    WinShell::SetLnkAUMI "$DESKTOP\Facet Vexa.lnk" "app.facet.files"
+    CreateShortCut "$DESKTOP\Vexa.lnk" "$INSTDIR\${APP_EXECUTABLE_FILENAME}" "--app=files" "$INSTDIR\resources\icons\files.ico" 0 SW_SHOWNORMAL "" "File manager: Browse, preview and manage your files"
+    WinShell::SetLnkAUMI "$DESKTOP\Vexa.lnk" "app.facet.files"
   ${Else}
-    Delete "$DESKTOP\Facet Vexa.lnk"
+    Delete "$DESKTOP\Vexa.lnk"
   ${EndIf}
   WriteRegStr SHCTX "Software\Facet\Shortcuts" "files" $FacetDesk_files
-  CreateShortCut "$SMPROGRAMS\Facet\Facet Devora.lnk" "$INSTDIR\${APP_EXECUTABLE_FILENAME}" "--app=editor" "$INSTDIR\resources\icons\editor.ico" 0 SW_SHOWNORMAL "" "Code editor: Code editor with a terminal and Markdown preview"
-  WinShell::SetLnkAUMI "$SMPROGRAMS\Facet\Facet Devora.lnk" "app.facet.editor"
+  CreateShortCut "$SMPROGRAMS\Facet\Devora.lnk" "$INSTDIR\${APP_EXECUTABLE_FILENAME}" "--app=editor" "$INSTDIR\resources\icons\editor.ico" 0 SW_SHOWNORMAL "" "Code editor: Code editor with a terminal and Markdown preview"
+  WinShell::SetLnkAUMI "$SMPROGRAMS\Facet\Devora.lnk" "app.facet.editor"
   ${If} $FacetDesk_editor == "1"
-    CreateShortCut "$DESKTOP\Facet Devora.lnk" "$INSTDIR\${APP_EXECUTABLE_FILENAME}" "--app=editor" "$INSTDIR\resources\icons\editor.ico" 0 SW_SHOWNORMAL "" "Code editor: Code editor with a terminal and Markdown preview"
-    WinShell::SetLnkAUMI "$DESKTOP\Facet Devora.lnk" "app.facet.editor"
+    CreateShortCut "$DESKTOP\Devora.lnk" "$INSTDIR\${APP_EXECUTABLE_FILENAME}" "--app=editor" "$INSTDIR\resources\icons\editor.ico" 0 SW_SHOWNORMAL "" "Code editor: Code editor with a terminal and Markdown preview"
+    WinShell::SetLnkAUMI "$DESKTOP\Devora.lnk" "app.facet.editor"
   ${Else}
-    Delete "$DESKTOP\Facet Devora.lnk"
+    Delete "$DESKTOP\Devora.lnk"
   ${EndIf}
   WriteRegStr SHCTX "Software\Facet\Shortcuts" "editor" $FacetDesk_editor
-  CreateShortCut "$SMPROGRAMS\Facet\Facet Sonora.lnk" "$INSTDIR\${APP_EXECUTABLE_FILENAME}" "--app=music" "$INSTDIR\resources\icons\music.ico" 0 SW_SHOWNORMAL "" "Music player: Your music library, playlists and a mini player"
-  WinShell::SetLnkAUMI "$SMPROGRAMS\Facet\Facet Sonora.lnk" "app.facet.music"
+  CreateShortCut "$SMPROGRAMS\Facet\Sonora.lnk" "$INSTDIR\${APP_EXECUTABLE_FILENAME}" "--app=music" "$INSTDIR\resources\icons\music.ico" 0 SW_SHOWNORMAL "" "Music player: Your music library, playlists and a mini player"
+  WinShell::SetLnkAUMI "$SMPROGRAMS\Facet\Sonora.lnk" "app.facet.music"
   ${If} $FacetDesk_music == "1"
-    CreateShortCut "$DESKTOP\Facet Sonora.lnk" "$INSTDIR\${APP_EXECUTABLE_FILENAME}" "--app=music" "$INSTDIR\resources\icons\music.ico" 0 SW_SHOWNORMAL "" "Music player: Your music library, playlists and a mini player"
-    WinShell::SetLnkAUMI "$DESKTOP\Facet Sonora.lnk" "app.facet.music"
+    CreateShortCut "$DESKTOP\Sonora.lnk" "$INSTDIR\${APP_EXECUTABLE_FILENAME}" "--app=music" "$INSTDIR\resources\icons\music.ico" 0 SW_SHOWNORMAL "" "Music player: Your music library, playlists and a mini player"
+    WinShell::SetLnkAUMI "$DESKTOP\Sonora.lnk" "app.facet.music"
   ${Else}
-    Delete "$DESKTOP\Facet Sonora.lnk"
+    Delete "$DESKTOP\Sonora.lnk"
   ${EndIf}
   WriteRegStr SHCTX "Software\Facet\Shortcuts" "music" $FacetDesk_music
-  CreateShortCut "$SMPROGRAMS\Facet\Facet Elaris.lnk" "$INSTDIR\${APP_EXECUTABLE_FILENAME}" "--app=mail" "$INSTDIR\resources\icons\mail.ico" 0 SW_SHOWNORMAL "" "Email: Email for Outlook, Gmail and your own mail server"
-  WinShell::SetLnkAUMI "$SMPROGRAMS\Facet\Facet Elaris.lnk" "app.facet.mail"
+  CreateShortCut "$SMPROGRAMS\Facet\Elaris.lnk" "$INSTDIR\${APP_EXECUTABLE_FILENAME}" "--app=mail" "$INSTDIR\resources\icons\mail.ico" 0 SW_SHOWNORMAL "" "Email: Email for Outlook, Gmail and your own mail server"
+  WinShell::SetLnkAUMI "$SMPROGRAMS\Facet\Elaris.lnk" "app.facet.mail"
   ${If} $FacetDesk_mail == "1"
-    CreateShortCut "$DESKTOP\Facet Elaris.lnk" "$INSTDIR\${APP_EXECUTABLE_FILENAME}" "--app=mail" "$INSTDIR\resources\icons\mail.ico" 0 SW_SHOWNORMAL "" "Email: Email for Outlook, Gmail and your own mail server"
-    WinShell::SetLnkAUMI "$DESKTOP\Facet Elaris.lnk" "app.facet.mail"
+    CreateShortCut "$DESKTOP\Elaris.lnk" "$INSTDIR\${APP_EXECUTABLE_FILENAME}" "--app=mail" "$INSTDIR\resources\icons\mail.ico" 0 SW_SHOWNORMAL "" "Email: Email for Outlook, Gmail and your own mail server"
+    WinShell::SetLnkAUMI "$DESKTOP\Elaris.lnk" "app.facet.mail"
   ${Else}
-    Delete "$DESKTOP\Facet Elaris.lnk"
+    Delete "$DESKTOP\Elaris.lnk"
   ${EndIf}
   WriteRegStr SHCTX "Software\Facet\Shortcuts" "mail" $FacetDesk_mail
-  CreateShortCut "$SMPROGRAMS\Facet\Facet Lumora.lnk" "$INSTDIR\${APP_EXECUTABLE_FILENAME}" "--app=images" "$INSTDIR\resources\icons\images.ico" 0 SW_SHOWNORMAL "" "Image viewer: Photos and images, with zoom and slideshow"
-  WinShell::SetLnkAUMI "$SMPROGRAMS\Facet\Facet Lumora.lnk" "app.facet.images"
+  CreateShortCut "$SMPROGRAMS\Facet\Lumora.lnk" "$INSTDIR\${APP_EXECUTABLE_FILENAME}" "--app=images" "$INSTDIR\resources\icons\images.ico" 0 SW_SHOWNORMAL "" "Image viewer: Photos and images, with zoom and slideshow"
+  WinShell::SetLnkAUMI "$SMPROGRAMS\Facet\Lumora.lnk" "app.facet.images"
   ${If} $FacetDesk_images == "1"
-    CreateShortCut "$DESKTOP\Facet Lumora.lnk" "$INSTDIR\${APP_EXECUTABLE_FILENAME}" "--app=images" "$INSTDIR\resources\icons\images.ico" 0 SW_SHOWNORMAL "" "Image viewer: Photos and images, with zoom and slideshow"
-    WinShell::SetLnkAUMI "$DESKTOP\Facet Lumora.lnk" "app.facet.images"
+    CreateShortCut "$DESKTOP\Lumora.lnk" "$INSTDIR\${APP_EXECUTABLE_FILENAME}" "--app=images" "$INSTDIR\resources\icons\images.ico" 0 SW_SHOWNORMAL "" "Image viewer: Photos and images, with zoom and slideshow"
+    WinShell::SetLnkAUMI "$DESKTOP\Lumora.lnk" "app.facet.images"
   ${Else}
-    Delete "$DESKTOP\Facet Lumora.lnk"
+    Delete "$DESKTOP\Lumora.lnk"
   ${EndIf}
   WriteRegStr SHCTX "Software\Facet\Shortcuts" "images" $FacetDesk_images
-  CreateShortCut "$SMPROGRAMS\Facet\Facet Docura.lnk" "$INSTDIR\${APP_EXECUTABLE_FILENAME}" "--app=pdf" "$INSTDIR\resources\icons\pdf.ico" 0 SW_SHOWNORMAL "" "PDF viewer: Read, search and print PDFs"
-  WinShell::SetLnkAUMI "$SMPROGRAMS\Facet\Facet Docura.lnk" "app.facet.pdf"
+  CreateShortCut "$SMPROGRAMS\Facet\Docura.lnk" "$INSTDIR\${APP_EXECUTABLE_FILENAME}" "--app=pdf" "$INSTDIR\resources\icons\pdf.ico" 0 SW_SHOWNORMAL "" "PDF viewer: Read, search and print PDFs"
+  WinShell::SetLnkAUMI "$SMPROGRAMS\Facet\Docura.lnk" "app.facet.pdf"
   ${If} $FacetDesk_pdf == "1"
-    CreateShortCut "$DESKTOP\Facet Docura.lnk" "$INSTDIR\${APP_EXECUTABLE_FILENAME}" "--app=pdf" "$INSTDIR\resources\icons\pdf.ico" 0 SW_SHOWNORMAL "" "PDF viewer: Read, search and print PDFs"
-    WinShell::SetLnkAUMI "$DESKTOP\Facet Docura.lnk" "app.facet.pdf"
+    CreateShortCut "$DESKTOP\Docura.lnk" "$INSTDIR\${APP_EXECUTABLE_FILENAME}" "--app=pdf" "$INSTDIR\resources\icons\pdf.ico" 0 SW_SHOWNORMAL "" "PDF viewer: Read, search and print PDFs"
+    WinShell::SetLnkAUMI "$DESKTOP\Docura.lnk" "app.facet.pdf"
   ${Else}
-    Delete "$DESKTOP\Facet Docura.lnk"
+    Delete "$DESKTOP\Docura.lnk"
   ${EndIf}
   WriteRegStr SHCTX "Software\Facet\Shortcuts" "pdf" $FacetDesk_pdf
-  CreateShortCut "$SMPROGRAMS\Facet\Facet Zyvera.lnk" "$INSTDIR\${APP_EXECUTABLE_FILENAME}" "--app=archiver" "$INSTDIR\resources\icons\archiver.ico" 0 SW_SHOWNORMAL "" "Archive manager: ZIP, 7z, RAR and more: open, extract and create"
-  WinShell::SetLnkAUMI "$SMPROGRAMS\Facet\Facet Zyvera.lnk" "app.facet.archiver"
+  CreateShortCut "$SMPROGRAMS\Facet\Zyvera.lnk" "$INSTDIR\${APP_EXECUTABLE_FILENAME}" "--app=archiver" "$INSTDIR\resources\icons\archiver.ico" 0 SW_SHOWNORMAL "" "Archive manager: ZIP, 7z, RAR and more: open, extract and create"
+  WinShell::SetLnkAUMI "$SMPROGRAMS\Facet\Zyvera.lnk" "app.facet.archiver"
   ${If} $FacetDesk_archiver == "1"
-    CreateShortCut "$DESKTOP\Facet Zyvera.lnk" "$INSTDIR\${APP_EXECUTABLE_FILENAME}" "--app=archiver" "$INSTDIR\resources\icons\archiver.ico" 0 SW_SHOWNORMAL "" "Archive manager: ZIP, 7z, RAR and more: open, extract and create"
-    WinShell::SetLnkAUMI "$DESKTOP\Facet Zyvera.lnk" "app.facet.archiver"
+    CreateShortCut "$DESKTOP\Zyvera.lnk" "$INSTDIR\${APP_EXECUTABLE_FILENAME}" "--app=archiver" "$INSTDIR\resources\icons\archiver.ico" 0 SW_SHOWNORMAL "" "Archive manager: ZIP, 7z, RAR and more: open, extract and create"
+    WinShell::SetLnkAUMI "$DESKTOP\Zyvera.lnk" "app.facet.archiver"
   ${Else}
-    Delete "$DESKTOP\Facet Zyvera.lnk"
+    Delete "$DESKTOP\Zyvera.lnk"
   ${EndIf}
   WriteRegStr SHCTX "Software\Facet\Shortcuts" "archiver" $FacetDesk_archiver
+  CreateShortCut "$SMPROGRAMS\Facet\Facet.lnk" "$INSTDIR\${APP_EXECUTABLE_FILENAME}" "--app=hub" "$INSTDIR\resources\icons\hub.ico" 0 SW_SHOWNORMAL "" "Launcher: Open your apps and recent files from one place"
+  WinShell::SetLnkAUMI "$SMPROGRAMS\Facet\Facet.lnk" "app.facet.hub"
+  ${If} $FacetDesk_hub == "1"
+    CreateShortCut "$DESKTOP\Facet.lnk" "$INSTDIR\${APP_EXECUTABLE_FILENAME}" "--app=hub" "$INSTDIR\resources\icons\hub.ico" 0 SW_SHOWNORMAL "" "Launcher: Open your apps and recent files from one place"
+    WinShell::SetLnkAUMI "$DESKTOP\Facet.lnk" "app.facet.hub"
+  ${Else}
+    Delete "$DESKTOP\Facet.lnk"
+  ${EndIf}
+  WriteRegStr SHCTX "Software\Facet\Shortcuts" "hub" $FacetDesk_hub
 
   ; ---------- file types ----------
   WriteRegStr SHCTX "Software\Classes\Facet.Player.Video" "" "Video (Facet)"
   WriteRegStr SHCTX "Software\Classes\Facet.Player.Video" "AppUserModelID" "app.facet.player"
   WriteRegStr SHCTX "Software\Classes\Facet.Player.Video\DefaultIcon" "" "$INSTDIR\resources\icons\player.ico,0"
-  WriteRegStr SHCTX "Software\Classes\Facet.Player.Video\shell\open" "FriendlyAppName" "Facet Veyra"
+  WriteRegStr SHCTX "Software\Classes\Facet.Player.Video\shell\open" "FriendlyAppName" "Veyra"
   WriteRegStr SHCTX "Software\Classes\Facet.Player.Video\shell\open\command" "" '"$INSTDIR\${APP_EXECUTABLE_FILENAME}" --app=player "%1"'
   WriteRegStr SHCTX "Software\Classes\.mp4\OpenWithProgids" "Facet.Player.Video" ""
   WriteRegStr SHCTX "Software\Facet\player\Capabilities\FileAssociations" ".mp4" "Facet.Player.Video"
@@ -399,7 +457,7 @@ FunctionEnd
   WriteRegStr SHCTX "Software\Classes\Facet.Player.Audio" "" "Audio (Facet)"
   WriteRegStr SHCTX "Software\Classes\Facet.Player.Audio" "AppUserModelID" "app.facet.player"
   WriteRegStr SHCTX "Software\Classes\Facet.Player.Audio\DefaultIcon" "" "$INSTDIR\resources\icons\player.ico,0"
-  WriteRegStr SHCTX "Software\Classes\Facet.Player.Audio\shell\open" "FriendlyAppName" "Facet Veyra"
+  WriteRegStr SHCTX "Software\Classes\Facet.Player.Audio\shell\open" "FriendlyAppName" "Veyra"
   WriteRegStr SHCTX "Software\Classes\Facet.Player.Audio\shell\open\command" "" '"$INSTDIR\${APP_EXECUTABLE_FILENAME}" --app=player "%1"'
   WriteRegStr SHCTX "Software\Classes\.mp3\OpenWithProgids" "Facet.Player.Audio" ""
   WriteRegStr SHCTX "Software\Facet\player\Capabilities\FileAssociations" ".mp3" "Facet.Player.Audio"
@@ -440,7 +498,7 @@ FunctionEnd
   WriteRegStr SHCTX "Software\Classes\Facet.Browser.HTML" "" "Web page (Facet)"
   WriteRegStr SHCTX "Software\Classes\Facet.Browser.HTML" "AppUserModelID" "app.facet.browser"
   WriteRegStr SHCTX "Software\Classes\Facet.Browser.HTML\DefaultIcon" "" "$INSTDIR\resources\icons\browser.ico,0"
-  WriteRegStr SHCTX "Software\Classes\Facet.Browser.HTML\shell\open" "FriendlyAppName" "Facet Auralis"
+  WriteRegStr SHCTX "Software\Classes\Facet.Browser.HTML\shell\open" "FriendlyAppName" "Auralis"
   WriteRegStr SHCTX "Software\Classes\Facet.Browser.HTML\shell\open\command" "" '"$INSTDIR\${APP_EXECUTABLE_FILENAME}" --app=browser "%1"'
   WriteRegStr SHCTX "Software\Classes\.htm\OpenWithProgids" "Facet.Browser.HTML" ""
   WriteRegStr SHCTX "Software\Facet\browser\Capabilities\FileAssociations" ".htm" "Facet.Browser.HTML"
@@ -457,7 +515,7 @@ FunctionEnd
   WriteRegStr SHCTX "Software\Classes\Facet.Editor.Text" "" "Text file (Facet)"
   WriteRegStr SHCTX "Software\Classes\Facet.Editor.Text" "AppUserModelID" "app.facet.editor"
   WriteRegStr SHCTX "Software\Classes\Facet.Editor.Text\DefaultIcon" "" "$INSTDIR\resources\icons\editor.ico,0"
-  WriteRegStr SHCTX "Software\Classes\Facet.Editor.Text\shell\open" "FriendlyAppName" "Facet Devora"
+  WriteRegStr SHCTX "Software\Classes\Facet.Editor.Text\shell\open" "FriendlyAppName" "Devora"
   WriteRegStr SHCTX "Software\Classes\Facet.Editor.Text\shell\open\command" "" '"$INSTDIR\${APP_EXECUTABLE_FILENAME}" --app=editor "%1"'
   WriteRegStr SHCTX "Software\Classes\.txt\OpenWithProgids" "Facet.Editor.Text" ""
   WriteRegStr SHCTX "Software\Facet\editor\Capabilities\FileAssociations" ".txt" "Facet.Editor.Text"
@@ -580,7 +638,7 @@ FunctionEnd
   WriteRegStr SHCTX "Software\Classes\Facet.Music.Audio" "" "Music (Facet)"
   WriteRegStr SHCTX "Software\Classes\Facet.Music.Audio" "AppUserModelID" "app.facet.music"
   WriteRegStr SHCTX "Software\Classes\Facet.Music.Audio\DefaultIcon" "" "$INSTDIR\resources\icons\music.ico,0"
-  WriteRegStr SHCTX "Software\Classes\Facet.Music.Audio\shell\open" "FriendlyAppName" "Facet Sonora"
+  WriteRegStr SHCTX "Software\Classes\Facet.Music.Audio\shell\open" "FriendlyAppName" "Sonora"
   WriteRegStr SHCTX "Software\Classes\Facet.Music.Audio\shell\open\command" "" '"$INSTDIR\${APP_EXECUTABLE_FILENAME}" --app=music "%1"'
   WriteRegStr SHCTX "Software\Classes\.mp3\OpenWithProgids" "Facet.Music.Audio" ""
   WriteRegStr SHCTX "Software\Facet\music\Capabilities\FileAssociations" ".mp3" "Facet.Music.Audio"
@@ -621,7 +679,7 @@ FunctionEnd
   WriteRegStr SHCTX "Software\Classes\Facet.Images.Image" "" "Image (Facet)"
   WriteRegStr SHCTX "Software\Classes\Facet.Images.Image" "AppUserModelID" "app.facet.images"
   WriteRegStr SHCTX "Software\Classes\Facet.Images.Image\DefaultIcon" "" "$INSTDIR\resources\icons\images.ico,0"
-  WriteRegStr SHCTX "Software\Classes\Facet.Images.Image\shell\open" "FriendlyAppName" "Facet Lumora"
+  WriteRegStr SHCTX "Software\Classes\Facet.Images.Image\shell\open" "FriendlyAppName" "Lumora"
   WriteRegStr SHCTX "Software\Classes\Facet.Images.Image\shell\open\command" "" '"$INSTDIR\${APP_EXECUTABLE_FILENAME}" --app=images "%1"'
   WriteRegStr SHCTX "Software\Classes\.png\OpenWithProgids" "Facet.Images.Image" ""
   WriteRegStr SHCTX "Software\Facet\images\Capabilities\FileAssociations" ".png" "Facet.Images.Image"
@@ -652,14 +710,14 @@ FunctionEnd
   WriteRegStr SHCTX "Software\Classes\Facet.Pdf.Document" "" "PDF document (Facet)"
   WriteRegStr SHCTX "Software\Classes\Facet.Pdf.Document" "AppUserModelID" "app.facet.pdf"
   WriteRegStr SHCTX "Software\Classes\Facet.Pdf.Document\DefaultIcon" "" "$INSTDIR\resources\icons\pdf.ico,0"
-  WriteRegStr SHCTX "Software\Classes\Facet.Pdf.Document\shell\open" "FriendlyAppName" "Facet Docura"
+  WriteRegStr SHCTX "Software\Classes\Facet.Pdf.Document\shell\open" "FriendlyAppName" "Docura"
   WriteRegStr SHCTX "Software\Classes\Facet.Pdf.Document\shell\open\command" "" '"$INSTDIR\${APP_EXECUTABLE_FILENAME}" --app=pdf "%1"'
   WriteRegStr SHCTX "Software\Classes\.pdf\OpenWithProgids" "Facet.Pdf.Document" ""
   WriteRegStr SHCTX "Software\Facet\pdf\Capabilities\FileAssociations" ".pdf" "Facet.Pdf.Document"
   WriteRegStr SHCTX "Software\Classes\Facet.Archiver.Archive" "" "Archive (Facet)"
   WriteRegStr SHCTX "Software\Classes\Facet.Archiver.Archive" "AppUserModelID" "app.facet.archiver"
   WriteRegStr SHCTX "Software\Classes\Facet.Archiver.Archive\DefaultIcon" "" "$INSTDIR\resources\icons\archiver.ico,0"
-  WriteRegStr SHCTX "Software\Classes\Facet.Archiver.Archive\shell\open" "FriendlyAppName" "Facet Zyvera"
+  WriteRegStr SHCTX "Software\Classes\Facet.Archiver.Archive\shell\open" "FriendlyAppName" "Zyvera"
   WriteRegStr SHCTX "Software\Classes\Facet.Archiver.Archive\shell\open\command" "" '"$INSTDIR\${APP_EXECUTABLE_FILENAME}" --app=archiver "%1"'
   WriteRegStr SHCTX "Software\Classes\.zip\OpenWithProgids" "Facet.Archiver.Archive" ""
   WriteRegStr SHCTX "Software\Facet\archiver\Capabilities\FileAssociations" ".zip" "Facet.Archiver.Archive"
@@ -697,68 +755,68 @@ FunctionEnd
   WriteRegStr SHCTX "Software\Facet\archiver\Capabilities\FileAssociations" ".001" "Facet.Archiver.Archive"
 
   ; ---------- Default apps: Player and Browser can be chosen in Windows Settings ----------
-  WriteRegStr SHCTX "Software\Facet\browser\Capabilities" "ApplicationName" "Facet Auralis"
+  WriteRegStr SHCTX "Software\Facet\browser\Capabilities" "ApplicationName" "Auralis"
   WriteRegStr SHCTX "Software\Facet\browser\Capabilities" "ApplicationDescription" "Browser: Private browsing with a built-in adblocker"
   WriteRegStr SHCTX "Software\Facet\browser\Capabilities" "ApplicationIcon" "$INSTDIR\resources\icons\browser.ico,0"
   WriteRegStr SHCTX "Software\RegisteredApplications" "Facet Auralis" "Software\Facet\browser\Capabilities"
-  WriteRegStr SHCTX "Software\Facet\player\Capabilities" "ApplicationName" "Facet Veyra"
+  WriteRegStr SHCTX "Software\Facet\player\Capabilities" "ApplicationName" "Veyra"
   WriteRegStr SHCTX "Software\Facet\player\Capabilities" "ApplicationDescription" "Video player: Video and audio in almost any format"
   WriteRegStr SHCTX "Software\Facet\player\Capabilities" "ApplicationIcon" "$INSTDIR\resources\icons\player.ico,0"
   WriteRegStr SHCTX "Software\RegisteredApplications" "Facet Veyra" "Software\Facet\player\Capabilities"
-  WriteRegStr SHCTX "Software\Facet\editor\Capabilities" "ApplicationName" "Facet Devora"
+  WriteRegStr SHCTX "Software\Facet\editor\Capabilities" "ApplicationName" "Devora"
   WriteRegStr SHCTX "Software\Facet\editor\Capabilities" "ApplicationDescription" "Code editor: Code editor with a terminal and Markdown preview"
   WriteRegStr SHCTX "Software\Facet\editor\Capabilities" "ApplicationIcon" "$INSTDIR\resources\icons\editor.ico,0"
   WriteRegStr SHCTX "Software\RegisteredApplications" "Facet Devora" "Software\Facet\editor\Capabilities"
-  WriteRegStr SHCTX "Software\Facet\music\Capabilities" "ApplicationName" "Facet Sonora"
+  WriteRegStr SHCTX "Software\Facet\music\Capabilities" "ApplicationName" "Sonora"
   WriteRegStr SHCTX "Software\Facet\music\Capabilities" "ApplicationDescription" "Music player: Your music library, playlists and a mini player"
   WriteRegStr SHCTX "Software\Facet\music\Capabilities" "ApplicationIcon" "$INSTDIR\resources\icons\music.ico,0"
   WriteRegStr SHCTX "Software\RegisteredApplications" "Facet Sonora" "Software\Facet\music\Capabilities"
-  WriteRegStr SHCTX "Software\Facet\mail\Capabilities" "ApplicationName" "Facet Elaris"
+  WriteRegStr SHCTX "Software\Facet\mail\Capabilities" "ApplicationName" "Elaris"
   WriteRegStr SHCTX "Software\Facet\mail\Capabilities" "ApplicationDescription" "Email: Email for Outlook, Gmail and your own mail server"
   WriteRegStr SHCTX "Software\Facet\mail\Capabilities" "ApplicationIcon" "$INSTDIR\resources\icons\mail.ico,0"
   WriteRegStr SHCTX "Software\RegisteredApplications" "Facet Elaris" "Software\Facet\mail\Capabilities"
-  WriteRegStr SHCTX "Software\Facet\images\Capabilities" "ApplicationName" "Facet Lumora"
+  WriteRegStr SHCTX "Software\Facet\images\Capabilities" "ApplicationName" "Lumora"
   WriteRegStr SHCTX "Software\Facet\images\Capabilities" "ApplicationDescription" "Image viewer: Photos and images, with zoom and slideshow"
   WriteRegStr SHCTX "Software\Facet\images\Capabilities" "ApplicationIcon" "$INSTDIR\resources\icons\images.ico,0"
   WriteRegStr SHCTX "Software\RegisteredApplications" "Facet Lumora" "Software\Facet\images\Capabilities"
-  WriteRegStr SHCTX "Software\Facet\pdf\Capabilities" "ApplicationName" "Facet Docura"
+  WriteRegStr SHCTX "Software\Facet\pdf\Capabilities" "ApplicationName" "Docura"
   WriteRegStr SHCTX "Software\Facet\pdf\Capabilities" "ApplicationDescription" "PDF viewer: Read, search and print PDFs"
   WriteRegStr SHCTX "Software\Facet\pdf\Capabilities" "ApplicationIcon" "$INSTDIR\resources\icons\pdf.ico,0"
   WriteRegStr SHCTX "Software\RegisteredApplications" "Facet Docura" "Software\Facet\pdf\Capabilities"
-  WriteRegStr SHCTX "Software\Facet\archiver\Capabilities" "ApplicationName" "Facet Zyvera"
+  WriteRegStr SHCTX "Software\Facet\archiver\Capabilities" "ApplicationName" "Zyvera"
   WriteRegStr SHCTX "Software\Facet\archiver\Capabilities" "ApplicationDescription" "Archive manager: ZIP, 7z, RAR and more: open, extract and create"
   WriteRegStr SHCTX "Software\Facet\archiver\Capabilities" "ApplicationIcon" "$INSTDIR\resources\icons\archiver.ico,0"
   WriteRegStr SHCTX "Software\RegisteredApplications" "Facet Zyvera" "Software\Facet\archiver\Capabilities"
-  ; Web links (http/https) for Facet Auralis
-  WriteRegStr SHCTX "Software\Classes\Facet.Browser.URL" "" "Facet Auralis URL"
+  ; Web links (http/https) for Auralis
+  WriteRegStr SHCTX "Software\Classes\Facet.Browser.URL" "" "Auralis URL"
   WriteRegStr SHCTX "Software\Classes\Facet.Browser.URL" "URL Protocol" ""
   WriteRegStr SHCTX "Software\Classes\Facet.Browser.URL\DefaultIcon" "" "$INSTDIR\resources\icons\browser.ico,0"
   WriteRegStr SHCTX "Software\Classes\Facet.Browser.URL\shell\open\command" "" '"$INSTDIR\${APP_EXECUTABLE_FILENAME}" --app=browser "%1"'
   WriteRegStr SHCTX "Software\Facet\browser\Capabilities\URLAssociations" "http" "Facet.Browser.URL"
   WriteRegStr SHCTX "Software\Facet\browser\Capabilities\URLAssociations" "https" "Facet.Browser.URL"
-  ; E-mail links (mailto) for Facet Elaris
-  WriteRegStr SHCTX "Software\Classes\Facet.Mail.URL" "" "Facet Elaris e-mail link"
+  ; E-mail links (mailto) for Elaris
+  WriteRegStr SHCTX "Software\Classes\Facet.Mail.URL" "" "Elaris e-mail link"
   WriteRegStr SHCTX "Software\Classes\Facet.Mail.URL" "URL Protocol" ""
   WriteRegStr SHCTX "Software\Classes\Facet.Mail.URL\DefaultIcon" "" "$INSTDIR\resources\icons\mail.ico,0"
   WriteRegStr SHCTX "Software\Classes\Facet.Mail.URL\shell\open\command" "" '"$INSTDIR\${APP_EXECUTABLE_FILENAME}" --app=mail "%1"'
   WriteRegStr SHCTX "Software\Facet\mail\Capabilities\URLAssociations" "mailto" "Facet.Mail.URL"
-  WriteRegStr SHCTX "Software\Clients\StartMenuInternet\Facet Auralis" "" "Facet Auralis"
+  WriteRegStr SHCTX "Software\Clients\StartMenuInternet\Facet Auralis" "" "Auralis"
   WriteRegStr SHCTX "Software\Clients\StartMenuInternet\Facet Auralis\DefaultIcon" "" "$INSTDIR\resources\icons\browser.ico,0"
   WriteRegStr SHCTX "Software\Clients\StartMenuInternet\Facet Auralis\shell\open\command" "" '"$INSTDIR\${APP_EXECUTABLE_FILENAME}" --app=browser'
-  WriteRegStr SHCTX "Software\Clients\StartMenuInternet\Facet Auralis\Capabilities" "ApplicationName" "Facet Auralis"
+  WriteRegStr SHCTX "Software\Clients\StartMenuInternet\Facet Auralis\Capabilities" "ApplicationName" "Auralis"
   WriteRegStr SHCTX "Software\Clients\StartMenuInternet\Facet Auralis\Capabilities" "ApplicationDescription" "Private browsing with a built-in adblocker"
   WriteRegStr SHCTX "Software\Clients\StartMenuInternet\Facet Auralis\Capabilities" "ApplicationIcon" "$INSTDIR\resources\icons\browser.ico,0"
   WriteRegStr SHCTX "Software\Clients\StartMenuInternet\Facet Auralis\Capabilities\URLAssociations" "http" "Facet.Browser.URL"
   WriteRegStr SHCTX "Software\Clients\StartMenuInternet\Facet Auralis\Capabilities\URLAssociations" "https" "Facet.Browser.URL"
 
-  ; ---------- "Open in Facet Vexa" on folders and drives ----------
-  WriteRegStr SHCTX "Software\Classes\Directory\shell\FacetFiles" "" "Open in Facet Vexa"
+  ; ---------- "Open in Vexa" on folders and drives ----------
+  WriteRegStr SHCTX "Software\Classes\Directory\shell\FacetFiles" "" "Open in Vexa"
   WriteRegStr SHCTX "Software\Classes\Directory\shell\FacetFiles" "Icon" "$INSTDIR\resources\icons\files.ico"
   WriteRegStr SHCTX "Software\Classes\Directory\shell\FacetFiles\command" "" '"$INSTDIR\${APP_EXECUTABLE_FILENAME}" --app=files "%1"'
-  WriteRegStr SHCTX "Software\Classes\Directory\Background\shell\FacetFiles" "" "Open in Facet Vexa"
+  WriteRegStr SHCTX "Software\Classes\Directory\Background\shell\FacetFiles" "" "Open in Vexa"
   WriteRegStr SHCTX "Software\Classes\Directory\Background\shell\FacetFiles" "Icon" "$INSTDIR\resources\icons\files.ico"
   WriteRegStr SHCTX "Software\Classes\Directory\Background\shell\FacetFiles\command" "" '"$INSTDIR\${APP_EXECUTABLE_FILENAME}" --app=files "%V"'
-  WriteRegStr SHCTX "Software\Classes\Drive\shell\FacetFiles" "" "Open in Facet Vexa"
+  WriteRegStr SHCTX "Software\Classes\Drive\shell\FacetFiles" "" "Open in Vexa"
   WriteRegStr SHCTX "Software\Classes\Drive\shell\FacetFiles" "Icon" "$INSTDIR\resources\icons\files.ico"
   WriteRegStr SHCTX "Software\Classes\Drive\shell\FacetFiles\command" "" '"$INSTDIR\${APP_EXECUTABLE_FILENAME}" --app=files "%1"'
 
@@ -801,6 +859,9 @@ FunctionEnd
     ${If} $R0 == "archiver"
       Exec '"$INSTDIR\${APP_EXECUTABLE_FILENAME}" --app=archiver --updated'
     ${EndIf}
+    ${If} $R0 == "hub"
+      Exec '"$INSTDIR\${APP_EXECUTABLE_FILENAME}" --app=hub --updated'
+    ${EndIf}
   ${EndIf}
 !macroend
 
@@ -811,7 +872,7 @@ Function FacetStartApp
   Exec '"$INSTDIR\${APP_EXECUTABLE_FILENAME}" --app=browser'
 FunctionEnd
 !define MUI_FINISHPAGE_RUN
-!define MUI_FINISHPAGE_RUN_TEXT "Open Facet Auralis"
+!define MUI_FINISHPAGE_RUN_TEXT "Open Auralis"
 !define MUI_FINISHPAGE_RUN_FUNCTION FacetStartApp
 !insertmacro MUI_PAGE_FINISH
 !macroend
@@ -822,24 +883,26 @@ FunctionEnd
   ${If} ${isUpdated}
     Goto facet_uninstall_done
   ${EndIf}
-  Delete "$SMPROGRAMS\Facet\Facet Auralis.lnk"
-  Delete "$DESKTOP\Facet Auralis.lnk"
-  Delete "$SMPROGRAMS\Facet\Facet Veyra.lnk"
-  Delete "$DESKTOP\Facet Veyra.lnk"
-  Delete "$SMPROGRAMS\Facet\Facet Vexa.lnk"
-  Delete "$DESKTOP\Facet Vexa.lnk"
-  Delete "$SMPROGRAMS\Facet\Facet Devora.lnk"
-  Delete "$DESKTOP\Facet Devora.lnk"
-  Delete "$SMPROGRAMS\Facet\Facet Sonora.lnk"
-  Delete "$DESKTOP\Facet Sonora.lnk"
-  Delete "$SMPROGRAMS\Facet\Facet Elaris.lnk"
-  Delete "$DESKTOP\Facet Elaris.lnk"
-  Delete "$SMPROGRAMS\Facet\Facet Lumora.lnk"
-  Delete "$DESKTOP\Facet Lumora.lnk"
-  Delete "$SMPROGRAMS\Facet\Facet Docura.lnk"
-  Delete "$DESKTOP\Facet Docura.lnk"
-  Delete "$SMPROGRAMS\Facet\Facet Zyvera.lnk"
-  Delete "$DESKTOP\Facet Zyvera.lnk"
+  Delete "$SMPROGRAMS\Facet\Auralis.lnk"
+  Delete "$DESKTOP\Auralis.lnk"
+  Delete "$SMPROGRAMS\Facet\Veyra.lnk"
+  Delete "$DESKTOP\Veyra.lnk"
+  Delete "$SMPROGRAMS\Facet\Vexa.lnk"
+  Delete "$DESKTOP\Vexa.lnk"
+  Delete "$SMPROGRAMS\Facet\Devora.lnk"
+  Delete "$DESKTOP\Devora.lnk"
+  Delete "$SMPROGRAMS\Facet\Sonora.lnk"
+  Delete "$DESKTOP\Sonora.lnk"
+  Delete "$SMPROGRAMS\Facet\Elaris.lnk"
+  Delete "$DESKTOP\Elaris.lnk"
+  Delete "$SMPROGRAMS\Facet\Lumora.lnk"
+  Delete "$DESKTOP\Lumora.lnk"
+  Delete "$SMPROGRAMS\Facet\Docura.lnk"
+  Delete "$DESKTOP\Docura.lnk"
+  Delete "$SMPROGRAMS\Facet\Zyvera.lnk"
+  Delete "$DESKTOP\Zyvera.lnk"
+  Delete "$SMPROGRAMS\Facet\Facet.lnk"
+  Delete "$DESKTOP\Facet.lnk"
   RMDir "$SMPROGRAMS\Facet"
   DeleteRegKey SHCTX "Software\Classes\Facet.Player.Video"
   DeleteRegValue SHCTX "Software\Classes\.mp4\OpenWithProgids" "Facet.Player.Video"
@@ -1014,6 +1077,8 @@ FunctionEnd
   DeleteRegValue SHCTX "Software\RegisteredApplications" "Facet Lumora"
   DeleteRegValue SHCTX "Software\RegisteredApplications" "Facet Docura"
   DeleteRegValue SHCTX "Software\RegisteredApplications" "Facet Zyvera"
+  ; Facet (the launcher) set to start with Windows
+  DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "app.facet.hub"
   DeleteRegKey SHCTX "Software\Facet"
   DeleteRegKey SHCTX "Software\Classes\Directory\shell\FacetFiles"
   DeleteRegKey SHCTX "Software\Classes\Directory\Background\shell\FacetFiles"

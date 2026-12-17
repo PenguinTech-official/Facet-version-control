@@ -1,7 +1,7 @@
 import type React from 'react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { AppWindow, Bug, Moon, RotateCw, Search, Settings as SettingsIcon, Sun } from 'lucide-react'
-import { APP_IDS, APPS } from '@shared/types'
+import { APPS, SUITE_APPS } from '@shared/types'
 import { useStore, type Command } from '../store'
 
 /** Scores how well `query` matches `text` as an in-order subsequence; higher is better, -1 is no match. */
@@ -35,7 +35,7 @@ function useCommands(): Command[] {
     if (launch.app === 'browser' || launch.app === 'files') {
       cmds.push({ id: 'new-window', label: 'New window', group: 'Window', icon: AppWindow, shortcut: 'Ctrl N', run: () => window.facet.openWindow() })
     }
-    for (const id of APP_IDS) {
+    for (const id of SUITE_APPS) {
       if (id === launch.app) continue
       cmds.push({ id: `app-${id}`, label: `Open ${APPS[id].name} (${APPS[id].kind.toLowerCase()})`, group: 'Facet apps', icon: AppWindow, run: () => window.facet.openApp(id) })
     }

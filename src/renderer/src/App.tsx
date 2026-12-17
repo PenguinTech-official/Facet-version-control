@@ -17,7 +17,8 @@ const APP_UI: Record<AppId, React.LazyExoticComponent<() => React.JSX.Element>> 
   pdf: lazy(() => import('./apps/pdf/PdfApp')),
   archiver: lazy(() => import('./apps/archiver/ArchiverApp')),
   music: lazy(() => import('./apps/music/MusicApp')),
-  mail: lazy(() => import('./apps/mail/MailApp'))
+  mail: lazy(() => import('./apps/mail/MailApp')),
+  hub: lazy(() => import('./apps/hub/HubApp'))
 }
 
 export function App() {
@@ -29,6 +30,17 @@ export function App() {
   useEffect(() => {
     document.title = APPS[app].name
   }, [app])
+
+  // The Hub's flyout and settings window are pages of their own (no palette, no settings panel over them).
+  if (app === 'hub') {
+    return (
+      <div className="app app-hub">
+        <Suspense fallback={null}>
+          <UI />
+        </Suspense>
+      </div>
+    )
+  }
 
   return (
     <div className={`app app-${app}`}>

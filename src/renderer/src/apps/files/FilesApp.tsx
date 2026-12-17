@@ -421,6 +421,12 @@ export function Pane(props: PaneProps) {
       setEditable(!!res.editable)
       if (!keepSelection) setSelected(new Set(revealRef.current ? [revealRef.current] : []))
       window.facet.fs.watch(dir, slot)
+      // The Hub's recent list: Vexa's folders, Zyvera's archives (not every folder inside one).
+      if (!res.error) {
+        if (zyvera) {
+          if (zyveraRootRef.current && dir.toLowerCase() === zyveraRootRef.current.toLowerCase()) window.facet.recent.add(dir)
+        } else if (!res.archive) window.facet.recent.add(dir)
+      }
       // A big folder came back with names only: fill in sizes and dates.
       if (res.partial) {
         const full = await window.facet.fs.list(dir, true)

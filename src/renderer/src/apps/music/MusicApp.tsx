@@ -264,6 +264,8 @@ export default function MusicApp() {
       setQueue(list)
       setIndex(at)
       load(list[at])
+      // The Hub lists the folder a CD-like play came from, or the file played.
+      if (list[at]) window.facet.recent.add(list[at].path)
     },
     [toTracks, load]
   )

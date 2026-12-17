@@ -5,6 +5,7 @@ import { basename, dirname, extname, join, resolve as resolvePath } from 'node:p
 import { Readable } from 'node:stream'
 import { MEDIA_IPC, extOf, isAmbiguous, isMedia, SUBTITLE_EXTS, type MediaInfo, type MediaTrack, type PlayMode, type ResumeEntry } from '@shared/media'
 import { JsonFile } from './jsonFile'
+import { addRecent } from './recent'
 
 /**
  * Local media for the Player and Files apps.
@@ -400,6 +401,7 @@ export function setupMedia(): void {
       const full = resolvePath(add)
       recents = [full, ...recents.filter((r) => key(r) !== key(full))].slice(0, 30)
       recentsFile.save()
+      addRecent(full) // and the Hub's list
     }
     return recents.filter((r) => existsSync(r))
   })

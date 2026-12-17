@@ -6,6 +6,7 @@ import { SEARCH_IPC, type SearchEvent, type SearchRequest } from '@shared/search
 import { OFFICE_IPC, type ContentEvent, type ContentRequest, type OfficePreview } from '@shared/office'
 import { JOBS_IPC, type JobInfo } from '@shared/jobs'
 import { UPDATE_IPC, type UpdateState } from '@shared/updates'
+import { HUB_IPC, RECENT_IPC, type HubStatus, type RecentEntry } from '@shared/recent'
 import { NET_IPC, type MapOptions, type NetworkInfo } from '@shared/network'
 import { MUSIC_IPC, type LibraryState, type Playlist, type Track } from '@shared/music'
 import { MAIL_IPC, type Account, type AccountInput, type Draft, type Folder, type ListPage, type MailSettings, type MailStatus, type MessageFull, type OAuthSettings, type OutboxItem, type Signature } from '@shared/mail'
@@ -68,6 +69,22 @@ const api = {
   windowControl: (action: WindowControl): void => ipcRenderer.send(IPC.windowControl, action),
   /** Key presses made inside a web page that belong to Facet (Ctrl+T, Ctrl+W, ...). */
   onForwardedKey: (cb: (k: ForwardedKey) => void) => on('facet:forwarded-key', cb),
+
+  /** The recent list the Hub shows: apps add what they open; the Hub reads and edits it. */
+  recent: {
+    add: (path: string): void => ipcRenderer.send(RECENT_IPC.add, path),
+    list: (): Promise<RecentEntry[]> => ipcRenderer.invoke(RECENT_IPC.list),
+    remove: (app: AppId, path: string): Promise<RecentEntry[]> => ipcRenderer.invoke(RECENT_IPC.remove, app, path),
+    clear: (): Promise<RecentEntry[]> => ipcRenderer.invoke(RECENT_IPC.clear)
+  },
+
+  hub: {
+    hide: (): void => ipcRenderer.send(HUB_IPC.hide),
+    openSettings: (): void => ipcRenderer.send(HUB_IPC.openSettings),
+    quit: (): void => ipcRenderer.send(HUB_IPC.quit),
+    status: (): Promise<HubStatus> => ipcRenderer.invoke(HUB_IPC.status),
+    onShown: (cb: () => void) => on(HUB_IPC.shown, cb)
+  },
 
   media: {
     probe: (path: string): Promise<MediaInfo> => ipcRenderer.invoke(MEDIA_IPC.probe, path),

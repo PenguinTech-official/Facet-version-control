@@ -35,7 +35,7 @@ function sanitize(input: unknown, base: Settings): Settings {
   if (v.theme === 'dark' || v.theme === 'light' || v.theme === 'system') out.theme = v.theme
   if (typeof v.accent === 'string' && HEX.test(v.accent)) out.accent = v.accent
   if (isSearchEngineId(v.searchEngine)) out.searchEngine = v.searchEngine
-  for (const key of ['reduceMotion', 'adblock', 'stripTracking', 'gpc', 'secureDns', 'browserRestore', 'browserRailCollapsed', 'privateTor', 'playerResume', 'playerAutoSubtitles', 'filesShowHidden', 'editorWordWrap', 'editorMinimap', 'editorAutoSave'] as const) {
+  for (const key of ['reduceMotion', 'adblock', 'stripTracking', 'gpc', 'secureDns', 'browserRestore', 'browserRailCollapsed', 'privateTor', 'playerResume', 'playerAutoSubtitles', 'filesShowHidden', 'editorWordWrap', 'editorMinimap', 'editorAutoSave', 'recentItems', 'hubShortcut', 'hubAtLogin'] as const) {
     if (typeof v[key] === 'boolean') out[key] = v[key] as boolean
   }
   if (Array.isArray(v.adblockAllow)) {
