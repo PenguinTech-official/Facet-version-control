@@ -213,7 +213,14 @@ Measured with a 20,200-item folder:
   (fail closed); WebRTC disable_non_proxied_udp for private pages; __OwningControllerProcess and will-quit stop it.
   Tested: check.torproject.org confirms Tor; killing tor.exe gives ERR_PROXY_CONNECTION_FAILED; New circuits gives
   a new exit address. Not shipped: geoip tables (only for choosing countries) and bridge transports.
-- Next: Vexa tabs and dual pane; Office/font previews, search filters, content search.
+- Vexa tabs and two panes (option A: each pane keeps its own tabs). FilesApp's view became Pane (one per tab, all
+  kept mounted, hidden when not shown); VexaWindow holds the sidebar, two tab rows, the shared clipboard and the
+  layout (localStorage facet.vexa.layout). Folder watchers and searches now have a slot per tab (fs.watch(dir, slot),
+  search slot), the active pane takes keys through useModuleKeys and the window's tab/split keys through useAppKeys.
+  F5/F6 with a selection in a split copy/move across; otherwise F5 refreshes and F6 toggles the split.
+  Also fixed: the current folder's name in the path bar was shortened first (the last-of-type selector matched the
+  filler span).
+- Next: Office/font previews, search filters, content search.
 
 ### Version 0.2.0 ✅ (13 Dec 2026)
 Each step was shown as a mockup first and built after the user picked an option.

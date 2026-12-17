@@ -17,6 +17,8 @@ export interface SearchRequest {
   hidden: boolean
   /** Most results to send; the total found is counted beyond it. */
   limit?: number
+  /** Which of the window's searches this is (Vexa: one per tab); a new search in the same slot replaces it. */
+  slot?: string
 }
 
 /** Hits carry no size or dates until 'details' comes (size and modified are 0 until then). */

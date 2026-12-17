@@ -54,6 +54,18 @@ export function useShortcuts(): void {
   }, [])
 }
 
+/** Registers the focused part's key handler (offered keys before the app's) while mounted and enabled. */
+export function useModuleKeys(handler: KeyHandler, enabled = true): void {
+  useEffect(() => {
+    if (!enabled) return
+    const h: KeyHandler = (e) => handler(e)
+    moduleKeys.current = h
+    return () => {
+      if (moduleKeys.current === h) moduleKeys.current = null
+    }
+  })
+}
+
 /** Registers the app-level key handler while the component is mounted. */
 export function useAppKeys(handler: KeyHandler): void {
   useEffect(() => {

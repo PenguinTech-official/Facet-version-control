@@ -7,8 +7,11 @@ import {
   ArrowUp,
   AppWindow,
   ChevronRight,
+  ChevronsLeft,
+  ChevronsRight,
   ClipboardPaste,
   Code,
+  Columns2,
   Globe,
   Copy,
   Download,
@@ -57,7 +60,8 @@ import { Menu, type MenuEntry } from '../../components/Menu'
 import { ImageViewer } from './ImageViewer'
 import { isAmbiguous, isMedia as isMediaExt, isText, mediaUrl } from '@shared/media'
 import { TitleBar } from '../../components/TitleBar'
-import { isTyping, useAppKeys } from '../../hooks/useShortcuts'
+import { isTyping, useAppKeys, useModuleKeys } from '../../hooks/useShortcuts'
+import type { Command } from '../../store'
 import { useStore } from '../../store'
 import { HardDrive, KIND_COLOR, KIND_ICON, kindOf, typeLabel } from './fileTypes'
 
@@ -236,11 +240,56 @@ interface Menu {
   target: FileEntry | null
 }
 
-/**
- * zyvera: Zyvera, the archive manager. The same view, without the sidebar and kept inside one archive;
- * folders outside it open in Vexa.
- */
-export default function FilesApp({ zyvera = false }: { zyvera?: boolean } = {}) {
+/** What a pane shows, for the other pane (copy / move across) and the tab row. */
+export interface PaneInfo {
+  path: string | null
+  archive: string | null
+  editable: boolean
+}
+
+export type Clipboard = { paths: string[]; cut: boolean; fromArchive?: boolean } | null
+
+/** Search ids are unique across the window's panes (each pane's events are picked out by id). */
+let nextSearchId = 1
+
+interface PaneProps {
+  /**
+   * Zyvera, the archive manager: the same view, without the sidebar and kept inside one archive;
+   * folders outside it open in Vexa.
+   */
+  zyvera?: boolean
+  /** Watcher and search slot: the tab's id. */
+  slot: string
+  /** The folder to start in (null: the home folder). */
+  initialPath: string | null
+  /** Shown on screen (tabs that aren't shown stay mounted, keeping their history and selection). */
+  visible: boolean
+  /** The pane keys go to. */
+  active: boolean
+  /** Two panes side by side (the preview is hidden by default, copy/move go across). */
+  split: boolean
+  /** Which side this pane is on (0 left, 1 right): arrows on the copy/move buttons. */
+  side: 0 | 1
+  /** The other pane, when split. */
+  other: PaneInfo | null
+  /** A request to go somewhere (sidebar, "Open in the other pane"); n makes repeated requests distinct. */
+  nav: { path: string; n: number } | null
+  /** Bumped to list the folder again (the other pane changed it). */
+  reload: number
+  showJobs: boolean
+  clipboard: Clipboard
+  setClipboard(c: Clipboard): void
+  extraCommands?: Command[]
+  onInfo?(info: PaneInfo): void
+  onActivate?(): void
+  onOpenTab?(path: string): void
+  onOpenOther?(path: string): void
+  /** The other pane's folder changed (so it lists again: archives aren't watched). */
+  onChangedOther?(): void
+}
+
+export function Pane(props: PaneProps) {
+  const { zyvera = false, slot, active, split, other } = props
   const settings = useStore((s) => s.settings)
   const update = useStore((s) => s.updateSettings)
   const launchFiles = useStore((s) => s.launch.files)
@@ -275,9 +324,10 @@ export default function FilesApp({ zyvera = false }: { zyvera?: boolean } = {}) 
   const [editingPath, setEditingPath] = useState(false)
   const [renaming, setRenaming] = useState<string | null>(null)
   const [menu, setMenu] = useState<Menu | null>(null)
-  /** fromArchive: the items are inside an archive, so pasting extracts them. */
-  const [clipboard, setClipboard] = useState<{ paths: string[]; cut: boolean; fromArchive?: boolean } | null>(null)
-  const [showPreview, setShowPreview] = useState(true)
+  /** Shared by the window's panes. fromArchive: the items are inside an archive, so pasting extracts them. */
+  const { clipboard, setClipboard } = props
+  const [showPreview, setShowPreview] = useState(!split)
+  useEffect(() => setShowPreview(!split), [split])
   const [notice, setNotice] = useState<{ text: string; error?: boolean } | null>(null)
   const [confirmDelete, setConfirmDelete] = useState<string[] | null>(null)
   /** The archive the current folder is in, or null for a normal folder. */
@@ -350,7 +400,7 @@ export default function FilesApp({ zyvera = false }: { zyvera?: boolean } = {}) 
       setArchive(res.archive ?? null)
       setEditable(!!res.editable)
       if (!keepSelection) setSelected(new Set(revealRef.current ? [revealRef.current] : []))
-      window.facet.fs.watch(dir)
+      window.facet.fs.watch(dir, slot)
       // A big folder came back with names only: fill in sizes and dates.
       if (res.partial) {
         const full = await window.facet.fs.list(dir, true)
@@ -392,12 +442,28 @@ export default function FilesApp({ zyvera = false }: { zyvera?: boolean } = {}) 
         if (zyveraRootRef.current) navigate(zyveraRootRef.current)
         return
       }
-      const start = launchFiles[0] ?? ps.find((p) => p.kind === 'home')?.path ?? THIS_PC
+      const start = props.initialPath ?? ps.find((p) => p.kind === 'home')?.path ?? THIS_PC
       navigate(start)
     })
-    return window.facet.onOpenFiles((files) => files[0] && navigate(files[0]))
+    const onOpen = zyvera ? window.facet.onOpenFiles((files) => files[0] && navigate(files[0])) : undefined
+    return () => {
+      onOpen?.()
+      // A closed tab: stop its watcher and search.
+      window.facet.fs.watch('', slot)
+      window.facet.search.cancel(slot)
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
+
+  // Requests from outside: the sidebar, "Open in the other pane".
+  useEffect(() => {
+    if (props.nav) navigate(props.nav.path)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [props.nav])
+  useEffect(() => {
+    if (props.reload && pathRef.current !== null) load(pathRef.current, true)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [props.reload])
 
   // Live refresh when the folder changes on disk.
   const pathRef = useRef(path)
@@ -424,10 +490,20 @@ export default function FilesApp({ zyvera = false }: { zyvera?: boolean } = {}) 
   )
 
   useEffect(() => {
+    if (!active) return
     const name = path === THIS_PC ? 'This PC' : path === NETWORK ? 'Network' : crumbs(path ?? '').pop()?.name
     const app = APPS[zyvera ? 'archiver' : 'files'].name
     document.title = name ? `${name} — ${app}` : app
-  }, [path])
+  }, [path, active])
+
+  // Tell the tab row and the other pane where this pane is.
+  const onInfo = props.onInfo
+  useEffect(() => onInfo?.({ path, archive, editable }), [path, archive, editable, onInfo])
+  // The pane keys now go to: put the keyboard on its list.
+  useEffect(() => {
+    if (active && props.visible && split) listRef.current?.focus({ preventScroll: true })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [active])
 
   const go = (step: 1 | -1): void => {
     const i = history.i + step
@@ -449,7 +525,7 @@ export default function FilesApp({ zyvera = false }: { zyvera?: boolean } = {}) 
 
   useEffect(() => {
     if (!searching || !searchRoots.length) {
-      if (searchId.current) window.facet.search.cancel()
+      if (searchId.current) window.facet.search.cancel(slot)
       searchId.current = 0
       setSearch(null)
       setSearchSorted(false)
@@ -459,10 +535,10 @@ export default function FilesApp({ zyvera = false }: { zyvera?: boolean } = {}) 
     const query = filter.trim()
     // A short pause while typing; the folder's own matches show meanwhile.
     const t = setTimeout(() => {
-      const id = searchId.current + 1
+      const id = nextSearchId++
       searchId.current = id
       setSearch((s) => ({ query, roots: searchRoots, hits: s?.hits ?? [], fresh: false, done: false, total: 0, ms: 0, scanned: 0, stale: false }))
-      window.facet.search.start({ id, roots: searchRoots, query, hidden: settings.filesShowHidden })
+      window.facet.search.start({ id, roots: searchRoots, query, hidden: settings.filesShowHidden, slot })
     }, 50)
     return () => clearTimeout(t)
   }, [searching, filter, searchRoots, settings.filesShowHidden, searchNonce])
@@ -664,8 +740,6 @@ export default function FilesApp({ zyvera = false }: { zyvera?: boolean } = {}) 
     }
   }
   useEffect(() => window.facet.archive.onProgress((p) => busy.current > 0 && setProgress(p)), [])
-  // Esc / Alt+Left pressed inside the PDF viewer's frame come back from the main process.
-  useEffect(() => window.facet.onForwardedKey((k) => window.dispatchEvent(new KeyboardEvent('keydown', { ...k, bubbles: true, cancelable: true }))), [])
 
   /** A real file for an entry: inside an archive, a temporary extracted copy. */
   const realPath = async (e: FileEntry): Promise<string | null> => (archive ? ((await job('Opening', () => window.facet.archive.open(e.path)))?.[0] ?? null) : e.path)
@@ -857,9 +931,34 @@ export default function FilesApp({ zyvera = false }: { zyvera?: boolean } = {}) 
     }
   }
 
+  /** F5 / F6 in a split: copies or moves the selection into the folder the other pane shows. */
+  const toOther = async (move: boolean): Promise<void> => {
+    if (!other || !selectedEntries.length) return
+    const list = selectedEntries.map((e) => e.path)
+    const n = items(list.length)
+    const dest = other.path
+    if (dest === null || dest === THIS_PC || dest === NETWORK) return say('Open a folder in the other pane first.', true)
+    if (path && dest.toLowerCase() === path.toLowerCase()) return say('Both panes show this folder.', true)
+    const destName = crumbs(dest).pop()?.name ?? dest
+    if (archive) {
+      if (move) return say('Files in an archive can be copied, not moved. Delete them after copying.', true)
+      if (other.archive) return say('Extract these files first, then add them to the other archive.', true)
+      if (await job('Extracting', () => window.facet.archive.extract(list, dest), `Extracted ${n} to ${destName}`)) props.onChangedOther?.()
+      return
+    }
+    if (other.archive) {
+      if (!other.editable) return say(READ_ONLY, true)
+      if (!(await job('Adding', () => window.facet.archive.add(list, dest), `Added ${n} to ${other.archive.split(/[\\/]/).pop()}`))) return
+      if (move) await run(window.facet.fs.trash(list))
+      props.onChangedOther?.()
+      return
+    }
+    if (await run(move ? window.facet.fs.move(list, dest) : window.facet.fs.copy(list, dest), `${move ? 'Moved' : 'Copied'} ${n} to ${destName}`)) props.onChangedOther?.()
+  }
+
   // ---------- keyboard ----------
 
-  useAppKeys((ev) => {
+  useModuleKeys((ev) => {
     if (images) return false // the image viewer handles its own keys
     if (viewer) {
       // The PDF viewer is open: these close it; everything else belongs to the viewer, not the file list.
@@ -879,6 +978,11 @@ export default function FilesApp({ zyvera = false }: { zyvera?: boolean } = {}) 
     }
     const k = ev.key.toLowerCase()
     const ctrl = ev.ctrlKey || ev.metaKey
+    // Split: F5 copies and F6 moves the selection to the other pane (F5 alone still refreshes, F6 alone splits).
+    if (other && selectedEntries.length && !ctrl && !ev.altKey && !ev.shiftKey && (k === 'f5' || k === 'f6')) {
+      void toOther(k === 'f6')
+      return true
+    }
     // Backspace leaves the search results (back to the folder), as Esc does.
     if (search && !ctrl && !ev.altKey && (k === 'backspace' || (k === 'escape' && !clipboard))) {
       setFilter('')
@@ -932,7 +1036,7 @@ export default function FilesApp({ zyvera = false }: { zyvera?: boolean } = {}) 
       scrollToIndex(hit)
     } else return false
     return true
-  })
+  }, active)
 
   // ---------- context menu ----------
 
@@ -957,9 +1061,11 @@ export default function FilesApp({ zyvera = false }: { zyvera?: boolean } = {}) 
     }
   }, [menu])
 
-  // App commands for the palette.
+  // App commands for the palette (the active pane's, with the window's own).
   useEffect(() => {
+    if (!active) return
     useStore.getState().setAppCommands([
+      ...(props.extraCommands ?? []),
       { id: 'new-folder', label: 'New folder', group: 'Files', icon: FolderPlus, shortcut: 'Ctrl Shift N', run: newFolder },
       { id: 'new-file', label: 'New text file', group: 'Files', icon: FilePlus, run: newFile },
       { id: 'toggle-hidden', label: settings.filesShowHidden ? 'Hide hidden files' : 'Show hidden files', group: 'View', icon: settings.filesShowHidden ? EyeOff : Eye, run: () => update({ filesShowHidden: !settings.filesShowHidden }) },
@@ -971,12 +1077,11 @@ export default function FilesApp({ zyvera = false }: { zyvera?: boolean } = {}) 
       ...places.map((p) => ({ id: `place-${p.id}`, label: `Go to ${p.name}`, group: 'Places', icon: PLACE_ICON[p.kind], run: () => navigate(p.path) }))
     ])
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [places, path, archive, settings.filesShowHidden, showPreview])
+  }, [places, path, archive, settings.filesShowHidden, showPreview, active, props.extraCommands])
 
   // ---------- render ----------
 
   const drives = places.filter((p) => p.kind === 'drive')
-  const folders = places.filter((p) => p.kind !== 'drive')
   const hiddenCount = entries.length - entries.filter((e) => !e.hidden).length
 
   // Zyvera without an archive: open one, or make one.
@@ -1054,27 +1159,9 @@ export default function FilesApp({ zyvera = false }: { zyvera?: boolean } = {}) 
     )
   }
 
-  return (
+  const body = (
     <>
-      <TitleBar />
-      <main className="content files" onClick={() => menu && setMenu(null)}>
-        <aside className="files-sidebar" hidden={zyvera}>
-          {folders.map((p) => (
-            <PlaceButton key={p.id} place={p} active={path === p.path} onClick={() => navigate(p.path)} />
-          ))}
-          <div className="sidebar-divider" />
-          <button className={`place${path === THIS_PC ? ' active' : ''}`} onClick={() => navigate(THIS_PC)}>
-            <Monitor size={16} />
-            <span className="place-name">This PC</span>
-          </button>
-          {drives.map((p) => (
-            <PlaceButton key={p.id} place={p} active={path === p.path} onClick={() => navigate(p.path)} />
-          ))}
-          <button className={`place${path === NETWORK || (path && splitUnc(path)) ? ' active' : ''}`} onClick={() => navigate(NETWORK)}>
-            <Network size={16} />
-            <span className="place-name">Network</span>
-          </button>
-        </aside>
+
 
         <section className="files-main">
           <div className="files-toolbar">
@@ -1142,7 +1229,7 @@ export default function FilesApp({ zyvera = false }: { zyvera?: boolean } = {}) 
                 <button className="tool-btn labeled" onClick={() => extractHere([])} disabled={!!progress} title={`Extract everything into a new folder next to ${archive.split(/[\\/]/).pop()}`}>
                   <PackageOpen size={16} /> Extract all
                 </button>
-                <button className="tool-btn labeled" onClick={() => extractTo(selectedEntries)} disabled={!selectedEntries.length || !!progress}>
+                <button className="tool-btn labeled" onClick={() => extractTo(selectedEntries)} disabled={!selectedEntries.length || !!progress} title="Extract the selection to a folder you choose">
                   <FolderOpen size={16} /> Extract to…
                 </button>
                 <span className="toolbar-sep" />
@@ -1193,10 +1280,10 @@ export default function FilesApp({ zyvera = false }: { zyvera?: boolean } = {}) 
               </>
             ) : (
               <>
-                <button className="tool-btn labeled" onClick={newFolder} disabled={!path}>
+                <button className="tool-btn labeled" onClick={newFolder} disabled={!path} title="New folder (Ctrl+Shift+N)">
                   <FolderPlus size={16} /> New folder
                 </button>
-                <button className="tool-btn labeled" onClick={newFile} disabled={!path}>
+                <button className="tool-btn labeled" onClick={newFile} disabled={!path} title="New text file">
                   <FilePlus size={16} /> New file
                 </button>
                 <span className="toolbar-sep" />
@@ -1218,6 +1305,19 @@ export default function FilesApp({ zyvera = false }: { zyvera?: boolean } = {}) 
                 <button className="tool-btn" onClick={() => setCompressItems(selectedEntries)} disabled={!selectedEntries.length || !!progress} aria-label="Add to archive (ZIP, 7z, TAR…)" title="Add to archive (ZIP, 7z, TAR…)">
                   <FileArchive size={16} />
                 </button>
+              </>
+            )}
+            {other && (
+              <>
+                <span className="toolbar-sep" />
+                <button className="tool-btn labeled" onClick={() => void toOther(false)} disabled={!selectedEntries.length} title="Copy the selection to the other pane (F5)">
+                  <Copy size={15} /> {props.side === 0 ? <ChevronsRight size={14} /> : <ChevronsLeft size={14} />}
+                </button>
+                {!archive && (
+                  <button className="tool-btn labeled" onClick={() => void toOther(true)} disabled={!selectedEntries.length} title="Move the selection to the other pane (F6)">
+                    <Scissors size={15} /> {props.side === 0 ? <ChevronsRight size={14} /> : <ChevronsLeft size={14} />}
+                  </button>
+                )}
               </>
             )}
             <span className="spacer" />
@@ -1317,6 +1417,10 @@ export default function FilesApp({ zyvera = false }: { zyvera?: boolean } = {}) 
                       renaming={renaming === e.path}
                       onMouseDown={(ev) => {
                         if (ev.button === 0) select(e, ev)
+                        else if (ev.button === 1 && e.isDir && props.onOpenTab) {
+                          ev.preventDefault()
+                          props.onOpenTab(e.path)
+                        }
                       }}
                       onOpen={() => open(e)}
                       onContext={(ev) => onContext(ev, e)}
@@ -1378,7 +1482,7 @@ export default function FilesApp({ zyvera = false }: { zyvera?: boolean } = {}) 
                 </button>
               </span>
             )}
-            <JobsCenter jobs={jobs} open={jobsOpen} onOpenChange={setJobsOpen} onDismiss={dismissJob} />
+            {props.showJobs && <JobsCenter jobs={jobs} open={jobsOpen} onOpenChange={setJobsOpen} onDismiss={dismissJob} />}
           </footer>
 
           {images && (
@@ -1452,9 +1556,15 @@ export default function FilesApp({ zyvera = false }: { zyvera?: boolean } = {}) 
             editable={editable}
             hasArchives={selectedEntries.some((e) => !e.isDir && isArchiveName(e.name))}
             searching={!!search}
+            tabs={!!props.onOpenTab}
+            split={!!other}
             onClose={() => setMenu(null)}
             actions={{
               open: () => selectedEntries.slice(0, 10).forEach(open),
+              openNewTab: () => menu.target && props.onOpenTab?.(menu.target.path),
+              openOtherPane: () => menu.target && props.onOpenOther?.(menu.target.path),
+              copyOther: () => void toOther(false),
+              moveOther: () => void toOther(true),
               openPlayer: () => window.facet.openApp('player', selectedEntries.filter((e) => isMedia(e.path, e.size)).map((e) => e.path)),
               openNewWindow: () => menu.target && window.facet.openApp('files', [menu.target.path]),
               openEditor: () => menu.target && window.facet.openApp('editor', menu.target.isDir ? [menu.target.path] : selectedEntries.filter((e) => !e.isDir).map((e) => e.path)),
@@ -1558,12 +1668,26 @@ export default function FilesApp({ zyvera = false }: { zyvera?: boolean } = {}) 
             </div>
           </div>
         )}
-      </main>
     </>
+  )
+
+  if (zyvera)
+    return (
+      <>
+        <TitleBar />
+        <main className="content files" onClick={() => menu && setMenu(null)}>
+          {body}
+        </main>
+      </>
+    )
+  return (
+    <div className={`files-pane${active && split ? ' active' : ''}`} hidden={!props.visible} onClick={() => menu && setMenu(null)} onMouseDownCapture={props.onActivate}>
+      {body}
+    </div>
   )
 }
 
-function PlaceButton({ place, active, onClick }: { place: Place; active: boolean; onClick(): void }) {
+export function PlaceButton({ place, active, onClick }: { place: Place; active: boolean; onClick(): void }) {
   const Icon = PLACE_ICON[place.kind]
   const used = place.total ? (place.total - (place.free ?? 0)) / place.total : 0
   return (
@@ -1892,6 +2016,10 @@ function Preview({ entry, inArchive, count, total, onOpen, onExtract }: PreviewP
 
 type MenuActions = Record<
   | 'open'
+  | 'openNewTab'
+  | 'openOtherPane'
+  | 'copyOther'
+  | 'moveOther'
   | 'openPlayer'
   | 'openNewWindow'
   | 'openEditor'
@@ -1933,11 +2061,15 @@ interface ContextMenuProps {
   hasArchives: boolean
   /** The list shows search results (offer to open the item's folder). */
   searching: boolean
+  /** Folders can open in a new tab. */
+  tabs: boolean
+  /** Two panes: open in, copy to and move to the other one. */
+  split: boolean
   onClose(): void
   actions: MenuActions
 }
 
-function ContextMenu({ menu, count, canPaste, archive, editable, hasArchives, searching, onClose, actions }: ContextMenuProps) {
+function ContextMenu({ menu, count, canPaste, archive, editable, hasArchives, searching, tabs, split, onClose, actions }: ContextMenuProps) {
   const t = menu.target
   const archiveName = archive?.split(/[\\/]/).pop() ?? ''
   const stem = (name: string): string => name.replace(/\.(tar\.\w+|[^.]+)$/i, '')
@@ -1993,6 +2125,10 @@ function ContextMenu({ menu, count, canPaste, archive, editable, hasArchives, se
     const oneArchive = count === 1 && !t.isDir && isArchiveName(t.name)
     entries = [
       { label: 'Open', icon: t.isDir ? FolderOpen : SquareArrowOutUpRight, run: actions.open, keys: 'Enter' },
+      t.isDir && tabs ? { label: 'Open in new tab', icon: Plus, run: actions.openNewTab, keys: 'Middle click' } : null,
+      t.isDir && split ? { label: 'Open in the other pane', icon: ChevronsRight, run: actions.openOtherPane } : null,
+      split ? { label: 'Copy to the other pane', icon: Copy, run: actions.copyOther, keys: 'F5' } : null,
+      split && !archive ? { label: 'Move to the other pane', icon: Scissors, run: actions.moveOther, keys: 'F6' } : null,
       searching ? { label: 'Open file location', icon: FolderSearch, run: actions.openLocation, keys: 'Ctrl Enter' } : null,
       {
         label: 'Open with',
@@ -2060,4 +2196,394 @@ function ContextMenu({ menu, count, canPaste, archive, editable, hasArchives, se
   }
 
   return <Menu entries={entries} x={menu.x} y={menu.y} onClose={onClose} label={t ? t.name : 'Folder'} />
+}
+
+// ---------- Vexa's window: two sides, each with its own tabs ----------
+
+interface VexaTab {
+  id: string
+  /** The folder the tab shows (null: the home folder). */
+  path: string | null
+}
+interface Side {
+  tabs: VexaTab[]
+  active: string
+}
+interface Layout {
+  sides: [Side, Side]
+  split: boolean
+  /** The side keys and the sidebar act on. */
+  focus: 0 | 1
+}
+
+const LAYOUT_KEY = 'facet.vexa.layout'
+let tabSeq = 0
+const newTab = (path: string | null): VexaTab => ({ id: `t${Date.now().toString(36)}${(tabSeq++).toString(36)}`, path })
+const freshSide = (path: string | null): Side => {
+  const t = newTab(path)
+  return { tabs: [t], active: t.id }
+}
+
+/** The tabs of the last window, unless Vexa was opened on a folder (then just that folder). */
+function initialLayout(launch: string | undefined): Layout {
+  if (launch) return { sides: [freshSide(launch), freshSide(null)], split: false, focus: 0 }
+  try {
+    const v = JSON.parse(localStorage.getItem(LAYOUT_KEY) ?? 'null') as { sides?: { tabs?: unknown; active?: unknown }[]; split?: unknown; focus?: unknown } | null
+    const side = (x: { tabs?: unknown; active?: unknown } | undefined): Side => {
+      const paths = Array.isArray(x?.tabs) ? x.tabs.filter((p): p is string => typeof p === 'string').slice(0, 30) : []
+      if (!paths.length) return freshSide(null)
+      const tabs = paths.map((p) => newTab(p))
+      const i = typeof x?.active === 'number' ? Math.min(Math.max(0, x.active), tabs.length - 1) : 0
+      return { tabs, active: tabs[i].id }
+    }
+    if (v && Array.isArray(v.sides)) return { sides: [side(v.sides[0]), side(v.sides[1])], split: v.split === true, focus: v.split === true && v.focus === 1 ? 1 : 0 }
+  } catch {
+    /* a damaged saved layout: start fresh */
+  }
+  return { sides: [freshSide(null), freshSide(null)], split: false, focus: 0 }
+}
+
+function tabLabel(path: string | null | undefined): string {
+  if (path === THIS_PC) return 'This PC'
+  if (path === NETWORK) return 'Network'
+  if (!path) return 'Home'
+  const parts = path.split(/[\\/]/).filter(Boolean)
+  return parts.pop() ?? path
+}
+
+function TabIcon({ path }: { path: string | null | undefined }) {
+  if (path === THIS_PC) return <Monitor size={13} />
+  if (path === NETWORK || (path && splitUnc(path))) return <Network size={13} />
+  if (path && /^[a-z]:\\?$/i.test(path)) return <HardDrive size={13} />
+  if (path && isArchiveName(path)) return <FileArchive size={13} />
+  return <FolderOpen size={13} />
+}
+
+function TabRow(props: {
+  side: 0 | 1
+  data: Side
+  info: Record<string, PaneInfo>
+  focused: boolean
+  split: boolean
+  onSelect(id: string): void
+  onClose(id: string): void
+  onNew(): void
+  onMenu(id: string, x: number, y: number): void
+  onToggleSplit(): void
+}) {
+  const { data, info } = props
+  return (
+    <div className={`vexa-tabs${props.focused ? ' focused' : ''}`} role="tablist" aria-label={props.split ? (props.side === 0 ? 'Left pane tabs' : 'Right pane tabs') : 'Tabs'}>
+      {data.tabs.map((t) => {
+        const p = info[t.id]?.path ?? t.path
+        const on = t.id === data.active
+        return (
+          <div
+            key={t.id}
+            role="tab"
+            aria-selected={on}
+            tabIndex={-1}
+            className={`vexa-tab${on ? ' active' : ''}`}
+            title={p || 'Home'}
+            onMouseDown={(e) => {
+              if (e.button === 1) {
+                e.preventDefault()
+                props.onClose(t.id)
+              } else if (e.button === 0) props.onSelect(t.id)
+            }}
+            onContextMenu={(e) => {
+              e.preventDefault()
+              props.onMenu(t.id, e.clientX, e.clientY)
+            }}
+          >
+            <TabIcon path={p} />
+            <span className="vexa-tab-name">{tabLabel(p)}</span>
+            {data.tabs.length > 1 && (
+              <button
+                className="vexa-tab-close"
+                aria-label="Close tab (Ctrl+W)"
+                onMouseDown={(e) => e.stopPropagation()}
+                onClick={(e) => {
+                  e.stopPropagation()
+                  props.onClose(t.id)
+                }}
+              >
+                <X size={12} />
+              </button>
+            )}
+          </div>
+        )
+      })}
+      <button className="icon-btn vexa-tab-new" onClick={props.onNew} aria-label="New tab (Ctrl+T)" title="New tab (Ctrl+T)">
+        <Plus size={14} />
+      </button>
+      <span className="spacer" />
+      {(props.side === 1 || !props.split) && (
+        <button className={`icon-btn${props.split ? ' pressed' : ''}`} onClick={props.onToggleSplit} aria-pressed={props.split} aria-label={props.split ? 'Close the second pane (F6)' : 'Two panes (F6)'} title={props.split ? 'Close the second pane (F6)' : 'Two panes side by side (F6)'}>
+          <Columns2 size={15} />
+        </button>
+      )}
+    </div>
+  )
+}
+
+function Sidebar({ places, path, onGo }: { places: Place[]; path: string | null; onGo(p: string): void }) {
+  const drives = places.filter((p) => p.kind === 'drive')
+  const folders = places.filter((p) => p.kind !== 'drive')
+  return (
+    <aside className="files-sidebar">
+      {folders.map((p) => (
+        <PlaceButton key={p.id} place={p} active={path === p.path} onClick={() => onGo(p.path)} />
+      ))}
+      <div className="sidebar-divider" />
+      <button className={`place${path === THIS_PC ? ' active' : ''}`} onClick={() => onGo(THIS_PC)}>
+        <Monitor size={16} />
+        <span className="place-name">This PC</span>
+      </button>
+      {drives.map((p) => (
+        <PlaceButton key={p.id} place={p} active={path === p.path} onClick={() => onGo(p.path)} />
+      ))}
+      <button className={`place${path === NETWORK || (path && splitUnc(path)) ? ' active' : ''}`} onClick={() => onGo(NETWORK)}>
+        <Network size={16} />
+        <span className="place-name">Network</span>
+      </button>
+    </aside>
+  )
+}
+
+function useForwardedKeys(): void {
+  // Esc / Alt+Left pressed inside the PDF viewer's frame come back from the main process.
+  useEffect(() => window.facet.onForwardedKey((k) => window.dispatchEvent(new KeyboardEvent('keydown', { ...k, bubbles: true, cancelable: true }))), [])
+}
+
+function ZyveraWindow() {
+  const [clipboard, setClipboard] = useState<Clipboard>(null)
+  useForwardedKeys()
+  return (
+    <Pane zyvera slot="z" initialPath={null} visible active split={false} side={0} other={null} nav={null} reload={0} showJobs clipboard={clipboard} setClipboard={setClipboard} />
+  )
+}
+
+function VexaWindow() {
+  const launchFiles = useStore((s) => s.launch.files)
+  const [layout, setLayout] = useState<Layout>(() => initialLayout(launchFiles[0]))
+  const [info, setInfo] = useState<Record<string, PaneInfo>>({})
+  const [places, setPlaces] = useState<Place[]>([])
+  const [clipboard, setClipboard] = useState<Clipboard>(null)
+  const [navs, setNavs] = useState<Record<string, { path: string; n: number }>>({})
+  const [reloads, setReloads] = useState<Record<string, number>>({})
+  const [tabMenu, setTabMenu] = useState<{ side: 0 | 1; id: string; x: number; y: number } | null>(null)
+  useForwardedKeys()
+
+  const { sides, split, focus } = layout
+  const shown: (0 | 1)[] = split ? [0, 1] : [0]
+  const activeId = sides[focus].active
+  const activePath = info[activeId]?.path ?? null
+
+  useEffect(() => {
+    window.facet.fs.places().then(setPlaces)
+  }, [activePath === THIS_PC])
+
+  // Remember the tabs (their folders) for next time.
+  useEffect(() => {
+    const save = {
+      sides: sides.map((s) => ({ tabs: s.tabs.map((t) => info[t.id]?.path ?? t.path ?? ''), active: s.tabs.findIndex((t) => t.id === s.active) })),
+      split,
+      focus
+    }
+    localStorage.setItem(LAYOUT_KEY, JSON.stringify(save))
+  }, [sides, split, focus, info])
+
+  const goTo = useCallback((tabId: string, path: string) => setNavs((n) => ({ ...n, [tabId]: { path, n: (n[tabId]?.n ?? 0) + 1 } })), [])
+
+  const update = (fn: (l: Layout) => Layout): void => setLayout(fn)
+  const openTab = useCallback((side: 0 | 1, path: string | null, at?: string): void => {
+    const t = newTab(path)
+    setLayout((l) => {
+      const s = l.sides[side]
+      const i = at ? s.tabs.findIndex((x) => x.id === at) + 1 : s.tabs.length
+      const tabs = [...s.tabs.slice(0, i), t, ...s.tabs.slice(i)]
+      const sidesNext = [...l.sides] as [Side, Side]
+      sidesNext[side] = { tabs, active: t.id }
+      return { ...l, sides: sidesNext, focus: side }
+    })
+  }, [])
+  const closeTab = (side: 0 | 1, id: string): void =>
+    update((l) => {
+      const s = l.sides[side]
+      if (s.tabs.length === 1) {
+        // The last tab of the right pane closes the split; the left pane always keeps one.
+        return side === 1 ? { ...l, split: false, focus: 0, sides: [l.sides[0], freshSide(null)] } : l
+      }
+      const i = s.tabs.findIndex((t) => t.id === id)
+      const tabs = s.tabs.filter((t) => t.id !== id)
+      const active = s.active === id ? tabs[Math.min(i, tabs.length - 1)].id : s.active
+      const sidesNext = [...l.sides] as [Side, Side]
+      sidesNext[side] = { tabs, active }
+      return { ...l, sides: sidesNext }
+    })
+  const selectTab = (side: 0 | 1, id: string): void =>
+    update((l) => {
+      const sidesNext = [...l.sides] as [Side, Side]
+      sidesNext[side] = { ...l.sides[side], active: id }
+      return { ...l, sides: sidesNext, focus: side }
+    })
+  const cycle = (step: 1 | -1): void => {
+    const s = sides[focus]
+    const i = s.tabs.findIndex((t) => t.id === s.active)
+    selectTab(focus, s.tabs[(i + step + s.tabs.length) % s.tabs.length].id)
+  }
+  const toggleSplit = (): void =>
+    update((l) => {
+      if (l.split) return { ...l, split: false, focus: 0 }
+      // The new pane starts where the left one is.
+      const right = l.sides[1].tabs.length === 1 && !l.sides[1].tabs[0].path ? freshSide(info[l.sides[0].active]?.path ?? null) : l.sides[1]
+      return { ...l, split: true, focus: 1, sides: [l.sides[0], right] }
+    })
+  const moveTabAcross = (side: 0 | 1, id: string): void =>
+    update((l) => {
+      const from = l.sides[side]
+      const tab = from.tabs.find((t) => t.id === id)
+      if (!tab) return l
+      const to: 0 | 1 = side === 0 ? 1 : 0
+      const moved = newTab(info[id]?.path ?? tab.path)
+      const sidesNext = [...l.sides] as [Side, Side]
+      const rest = from.tabs.filter((t) => t.id !== id)
+      sidesNext[side] = rest.length ? { tabs: rest, active: from.active === id ? rest[0].id : from.active } : freshSide(null)
+      sidesNext[to] = { tabs: [...l.sides[to].tabs, moved], active: moved.id }
+      return { ...l, sides: sidesNext, split: true, focus: to }
+    })
+
+  useEffect(() => window.facet.onOpenFiles((files) => files[0] && openTab(focus, files[0])), [focus, openTab])
+
+  useAppKeys((ev) => {
+    if (isTyping(ev)) return false
+    const k = ev.key.toLowerCase()
+    const ctrl = ev.ctrlKey || ev.metaKey
+    if (ctrl && !ev.shiftKey && k === 't') openTab(focus, activePath, activeId)
+    else if (ctrl && k === 'w') closeTab(focus, activeId)
+    else if (ctrl && k === 'tab') cycle(ev.shiftKey ? -1 : 1)
+    else if (ctrl && !ev.shiftKey && /^[1-9]$/.test(k)) {
+      const t = sides[focus].tabs[Math.min(Number(k), sides[focus].tabs.length) - 1]
+      if (t) selectTab(focus, t.id)
+    } else if (k === 'f6' && !ctrl && !ev.altKey && !ev.shiftKey) toggleSplit()
+    else if (k === 'tab' && !ctrl && !ev.altKey && split) update((l) => ({ ...l, focus: l.focus === 0 ? 1 : 0 }))
+    else return false
+    return true
+  })
+
+  const commands = useMemo<Command[]>(
+    () => [
+      { id: 'tab-new', label: 'New tab', group: 'Tabs', icon: Plus, shortcut: 'Ctrl T', run: () => openTab(focus, activePath, activeId) },
+      { id: 'tab-close', label: 'Close tab', group: 'Tabs', icon: X, shortcut: 'Ctrl W', run: () => closeTab(focus, activeId) },
+      { id: 'split', label: split ? 'Close the second pane' : 'Two panes side by side', group: 'View', icon: Columns2, shortcut: 'F6', run: toggleSplit }
+    ],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [focus, activePath, activeId, split]
+  )
+
+  // One callback per tab, kept stable so panes don't report again on every render.
+  const infoSetters = useRef(new Map<string, (i: PaneInfo) => void>())
+  const infoFor = (id: string): ((i: PaneInfo) => void) => {
+    let fn = infoSetters.current.get(id)
+    if (!fn) {
+      fn = (i) => setInfo((all) => (all[id] && all[id].path === i.path && all[id].archive === i.archive && all[id].editable === i.editable ? all : { ...all, [id]: i }))
+      infoSetters.current.set(id, fn)
+    }
+    return fn
+  }
+
+  const menuTab = tabMenu ? sides[tabMenu.side].tabs.find((t) => t.id === tabMenu.id) : undefined
+
+  return (
+    <>
+      <TitleBar />
+      <main className={`content files${split ? ' files-split' : ''}`}>
+        <Sidebar places={places} path={activePath} onGo={(p) => goTo(activeId, p)} />
+        <div className="files-sides">
+          {shown.map((side) => {
+            const data = sides[side]
+            const otherSide = side === 0 ? 1 : 0
+            const otherInfo = split ? (info[sides[otherSide].active] ?? null) : null
+            return (
+              <div key={side} className={`files-side${split && focus === side ? ' focused' : ''}`}>
+                <TabRow
+                  side={side}
+                  data={data}
+                  info={info}
+                  focused={split && focus === side}
+                  split={split}
+                  onSelect={(id) => selectTab(side, id)}
+                  onClose={(id) => closeTab(side, id)}
+                  onNew={() => openTab(side, info[data.active]?.path ?? null, data.active)}
+                  onMenu={(id, x, y) => setTabMenu({ side, id, x, y })}
+                  onToggleSplit={toggleSplit}
+                />
+                {data.tabs.map((t) => (
+                  <Pane
+                    key={t.id}
+                    slot={t.id}
+                    initialPath={t.path}
+                    visible={t.id === data.active}
+                    active={t.id === data.active && focus === side}
+                    split={split}
+                    side={side}
+                    other={t.id === data.active ? otherInfo : null}
+                    nav={navs[t.id] ?? null}
+                    reload={reloads[t.id] ?? 0}
+                    showJobs={t.id === data.active && side === (split ? 1 : 0)}
+                    clipboard={clipboard}
+                    setClipboard={setClipboard}
+                    extraCommands={commands}
+                    onInfo={infoFor(t.id)}
+                    onActivate={() => focus !== side && update((l) => ({ ...l, focus: side }))}
+                    onOpenTab={(p) => openTab(side, p, t.id)}
+                    onOpenOther={(p) => {
+                      if (split) goTo(sides[otherSide].active, p)
+                    }}
+                    onChangedOther={() => {
+                      const id = sides[otherSide].active
+                      setReloads((r) => ({ ...r, [id]: (r[id] ?? 0) + 1 }))
+                    }}
+                  />
+                ))}
+              </div>
+            )
+          })}
+        </div>
+        {tabMenu && menuTab && (
+          <Menu
+            x={tabMenu.x}
+            y={tabMenu.y}
+            label="Tab"
+            onClose={() => setTabMenu(null)}
+            entries={[
+              { label: 'New tab', icon: Plus, keys: 'Ctrl T', run: () => openTab(tabMenu.side, info[menuTab.id]?.path ?? menuTab.path, menuTab.id) },
+              { label: 'Duplicate', icon: Copy, run: () => openTab(tabMenu.side, info[menuTab.id]?.path ?? menuTab.path, menuTab.id) },
+              { label: split ? 'Move to the other pane' : 'Open in a second pane', icon: Columns2, run: () => moveTabAcross(tabMenu.side, menuTab.id) },
+              null,
+              sides[tabMenu.side].tabs.length > 1
+                ? {
+                    label: 'Close other tabs',
+                    icon: X,
+                    run: () =>
+                      update((l) => {
+                        const sidesNext = [...l.sides] as [Side, Side]
+                        sidesNext[tabMenu.side] = { tabs: [menuTab], active: menuTab.id }
+                        return { ...l, sides: sidesNext }
+                      })
+                  }
+                : null,
+              { label: 'Close tab', icon: X, keys: 'Ctrl W', run: () => closeTab(tabMenu.side, menuTab.id) }
+            ]}
+          />
+        )}
+      </main>
+    </>
+  )
+}
+
+/** Vexa (folders, two panes with tabs) or Zyvera (one archive). */
+export default function FilesApp({ zyvera = false }: { zyvera?: boolean } = {}) {
+  return zyvera ? <ZyveraWindow /> : <VexaWindow />
 }

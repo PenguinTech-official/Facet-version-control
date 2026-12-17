@@ -2573,7 +2573,8 @@ select {
   flex-shrink: 1;
 }
 
-.crumb-wrap:last-of-type {
+/* The folder you're in keeps its whole name (the filler span after it isn't a crumb). */
+.crumb-wrap:nth-last-child(1 of .crumb-wrap) {
   flex-shrink: 0;
 }
 
@@ -2594,7 +2595,7 @@ select {
   color: var(--text);
 }
 
-.crumb-wrap:last-of-type .crumb {
+.crumb-wrap:nth-last-child(1 of .crumb-wrap) .crumb {
   color: var(--text);
 }
 
@@ -6494,4 +6495,148 @@ button.status-item:hover,
   .tor-badge.starting .tor-dot {
     animation: none;
   }
+}
+
+/* ---------- Vexa: tabs on each side, two panes ---------- */
+
+.files-sides {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+}
+
+.files-side {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.files-split .files-side + .files-side {
+  border-left: 1px solid var(--border-strong);
+}
+
+.files-pane {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+}
+
+.files-pane[hidden] {
+  display: none;
+}
+
+/* The pane keys go to: a line in the accent color above its tabs. */
+.files-split .files-side .vexa-tabs {
+  box-shadow: inset 0 2px 0 transparent;
+}
+
+.files-split .files-side.focused .vexa-tabs {
+  box-shadow: inset 0 2px 0 var(--accent);
+}
+
+.files-split .files-side:not(.focused) .files-list .selected,
+.files-split .files-side:not(.focused) .list-row.selected,
+.files-split .files-side:not(.focused) .grid-item.selected {
+  filter: saturate(0.4);
+}
+
+.vexa-tabs {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-height: 36px;
+  padding: 4px 8px 0;
+  border-bottom: 1px solid var(--border);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.vexa-tab {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 1 180px;
+  min-width: 72px;
+  height: 28px;
+  padding: 0 6px 0 10px;
+  border-radius: 7px 7px 0 0;
+  color: var(--text-dim);
+  font-size: 12.5px;
+  cursor: default;
+  user-select: none;
+}
+
+.vexa-tab:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+.vexa-tab.active {
+  background: var(--bg-raised);
+  color: var(--text);
+  box-shadow: inset 0 0 0 1px var(--border), 0 1px 0 var(--bg-raised);
+}
+
+.vexa-tab svg {
+  flex: none;
+  color: var(--text-faint);
+}
+
+.vexa-tab.active svg {
+  color: var(--accent);
+}
+
+.vexa-tab-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.vexa-tab-close {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 4px;
+  color: var(--text-faint);
+  opacity: 0;
+}
+
+.vexa-tab:hover .vexa-tab-close,
+.vexa-tab.active .vexa-tab-close {
+  opacity: 1;
+}
+
+.vexa-tab-close:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+.vexa-tab-new {
+  flex: none;
+}
+
+.icon-btn.pressed {
+  background: var(--bg-hover);
+  color: var(--accent);
+}
+
+/* Two panes are narrower: a smaller search box, and the action row keeps to icons (names stay as tooltips). */
+.files-split .files-search {
+  width: 150px;
+}
+
+.files-split .files-actions .tool-btn.labeled {
+  font-size: 0;
+  gap: 1px;
+  padding: 0 7px;
+}
+
+.files-split .files-actions {
+  overflow-x: auto;
+  scrollbar-width: none;
 }

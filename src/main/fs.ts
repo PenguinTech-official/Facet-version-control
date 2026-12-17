@@ -170,15 +170,18 @@ async function folderSize(dir: string, budget = { n: 0 }): Promise<{ size: numbe
   return { size, items }
 }
 
-const watchers = new Map<number, FSWatcher>()
+/** Watched folders by "window id:slot" (Vexa watches one folder per tab). */
+const watchers = new Map<string, FSWatcher>()
 const cleanupAdded = new Set<number>()
 
 /** More changes than this in one burst: the UI lists the whole folder again instead of the changed names. */
 const MAX_CHANGED_NAMES = 300
 
-function watchDir(sender: WebContents, dir: string): void {
-  watchers.get(sender.id)?.close()
-  watchers.delete(sender.id)
+/** Watches dir for the window's slot, replacing what that slot watched; an empty dir just stops watching. */
+function watchDir(sender: WebContents, dir: string, slot: string): void {
+  const key = `${sender.id}:${slot}`
+  watchers.get(key)?.close()
+  watchers.delete(key)
   if (!isPath(dir) || !existsSync(dir)) return
   let timer: NodeJS.Timeout | null = null
   // The names changed since the last message; null = unknown or too many (list everything again).
@@ -195,14 +198,17 @@ function watchDir(sender: WebContents, dir: string): void {
       }, 200)
     })
     w.on('error', () => w.close())
-    watchers.set(sender.id, w)
+    watchers.set(key, w)
     // One cleanup per window, not one per folder visited (that piled up listeners).
     if (!cleanupAdded.has(sender.id)) {
       const id = sender.id
       cleanupAdded.add(id)
       sender.once('destroyed', () => {
-        watchers.get(id)?.close()
-        watchers.delete(id)
+        for (const [k, w] of [...watchers]) {
+          if (!k.startsWith(`${id}:`)) continue
+          w.close()
+          watchers.delete(k)
+        }
         cleanupAdded.delete(id)
       })
     }
@@ -285,7 +291,7 @@ export function setupFs(): void {
       return null
     }
   })
-  ipcMain.on(FS_IPC.watch, (e, dir: unknown) => watchDir(e.sender, typeof dir === 'string' ? dir : ''))
+  ipcMain.on(FS_IPC.watch, (e, dir: unknown, slot: unknown) => watchDir(e.sender, typeof dir === 'string' ? dir : '', typeof slot === 'string' && slot.length < 64 ? slot : ''))
   ipcMain.handle(FS_IPC.pickFiles, async (e, opts: { folders?: boolean; multi?: boolean; filters?: { name: string; extensions: string[] }[] } = {}) => {
     const win = BrowserWindow.fromWebContents(e.sender)
     const props: ('openFile' | 'openDirectory' | 'multiSelections')[] = [opts.folders ? 'openDirectory' : 'openFile']

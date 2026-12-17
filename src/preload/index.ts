@@ -95,7 +95,8 @@ const api = {
     stat: (path: string): Promise<FileStat | null> => ipcRenderer.invoke(FS_IPC.stat, path),
     folderSize: (path: string): Promise<{ size: number; items: number }> => ipcRenderer.invoke(FS_IPC.folderSize, path),
     readText: (path: string, max?: number): Promise<{ text: string; truncated: boolean } | null> => ipcRenderer.invoke(FS_IPC.readText, path, max),
-    watch: (dir: string): void => ipcRenderer.send(FS_IPC.watch, dir),
+    /** slot: which of the window's watchers (Vexa: one per tab); an empty dir stops it. */
+    watch: (dir: string, slot = ''): void => ipcRenderer.send(FS_IPC.watch, dir, slot),
     /** names: what changed in the folder, or null when unknown (list it again). */
     onChanged: (cb: (dir: string, names: string[] | null) => void) => on2(FS_IPC.changed, cb),
     pick: (opts: { folders?: boolean; multi?: boolean; filters?: { name: string; extensions: string[] }[] }): Promise<string[]> =>
@@ -193,10 +194,10 @@ const api = {
     cancel: (id: number): void => ipcRenderer.send(JOBS_IPC.cancel, id)
   },
 
-  /** Vexa's name search under folders (see shared/search.ts). One search per window: a new one replaces it. */
+  /** Vexa's name search under folders (see shared/search.ts). One search per slot (tab): a new one replaces it. */
   search: {
     start: (req: SearchRequest): void => ipcRenderer.send(SEARCH_IPC.start, req),
-    cancel: (): void => ipcRenderer.send(SEARCH_IPC.cancel),
+    cancel: (slot = ''): void => ipcRenderer.send(SEARCH_IPC.cancel, slot),
     /** Loads the saved indexes for these folders, so the first search is instant. */
     warm: (roots: string[]): void => ipcRenderer.send(SEARCH_IPC.warm, roots),
     onEvent: (cb: (e: SearchEvent) => void) => on(SEARCH_IPC.event, cb)

@@ -96,6 +96,19 @@ $env:FACET_VMP_SIGN = "1"; npm run dist
 - Files changed by other programs reload by themselves; if you had unsaved changes you choose which to keep.
   Closing a window with unsaved files asks first.
 
+## Vexa tabs and two panes
+
+- **Tabs**: Ctrl T (a new tab on the same folder), Ctrl W, Ctrl Tab / Ctrl Shift Tab, Ctrl 1–9; middle-click a
+  folder (or right-click → Open in new tab) to open it in a new tab, middle-click a tab to close it. Each tab keeps
+  its own history, selection and search.
+- **Two panes**: F6 (or the button at the end of the tab row) puts a second pane beside the first, starting on the
+  same folder; each pane has its own tabs. Tab switches panes; the one your keys go to has an accent line above its
+  tabs, and the sidebar opens places there.
+- **Across the panes**: select files and press **F5 to copy** or **F6 to move** them into the other pane's folder (or
+  use the two buttons in the action row, or the right-click menu). This works into and out of archives too. Dragging
+  between panes moves (Ctrl copies), like Explorer.
+- The tabs and panes come back the next time you open Vexa (unless it's opened on a particular folder).
+
 ## Vexa archives
 
 Double-click an archive to browse it like a folder: ZIP, 7z, RAR, TAR, .tar.gz (.tgz, .tar.bz2, .tar.xz, .tar.zst),
