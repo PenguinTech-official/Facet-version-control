@@ -262,6 +262,13 @@ Measured with a 20,200-item folder:
   a connection chip by the shield picks, per window, Settings' road, Direct, the proxy or Tor. Each road is its own
   session (persist:browser-direct, persist:browser-proxy, facet-tor), so sign-ins aren't shared between them. Text
   or a link dropped on the tab rail opens in a new tab. Ctrl+H, Ctrl+Shift+O and Ctrl+Shift+B work inside pages.
+- Vexa, next round (A/B picks: icon picker, archive tree, sidebar + Home strip, toolbar row + history menu, preview
+  details, side-by-side compare, coloured names + Git column, tinted folders + gallery). Windows icons now come from
+  a long-lived PowerShell helper (main/shellIcons.ts: SHGetImageList 48px, PrivateExtractIcons, WScript.Shell for
+  shortcut icons); folder icons are desktop.ini IconResource with +s +h / +r as Explorer does. EXIF is read by
+  exif.ts (no library). Git runs the user's git (status --porcelain -z, paths from rev-parse --show-prefix so short
+  8.3 names still match). Network discovery is saved to network-found.json and pre-warmed 4 s after a window opens.
+  Fixed while testing: a read-only shortcut couldn't take a new icon (unlocked for the save, locked again).
 - Development: FACET_DEV_APPDATA (unpackaged builds only) moves every Facet folder, so test runs don't touch the
   real profile or its single-instance lock.
 
@@ -313,7 +320,8 @@ Suggested order: ~~archives~~ → ~~PDF~~ → ~~image viewer~~ → ~~search~~ �
 - Auto-update (electron-updater with a release host).
 - VMP signing for Netflix/Disney+ level DRM (needs your own castlabs EVS account, see section 7).
 - Vexa: tabs, dual-pane mode. ✅ Undo, clash dialog, Recycle Bin, disk usage, duplicates, batch rename, tags,
-  previews for Markdown and 3D ✅. Still open: git badges, a terminal, compare and sync folders.
+  previews for Markdown and 3D ✅. Git column and colours, Open in Terminal, compare and mirror folders, saved
+  searches, Home recents, change icon, archive and hex previews, photo details, folder colours, gallery view ✅.
 - Veyra: playlists, casting, video thumbnails on the seek bar.
 - Sonora: editing tags, lyrics, an equalizer, gapless playback.
 - Elaris: HTML editor for writing, drafts saved on the server, one inbox for all accounts, notifications, inline images (cid:),

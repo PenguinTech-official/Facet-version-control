@@ -1,13 +1,14 @@
-import { app, ipcMain, type WebContents } from 'electron'
-import { execFile } from 'node:child_process'
+import { app, ipcMain, shell, type WebContents } from 'electron'
+import { execFile, spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { createReadStream, existsSync } from 'node:fs'
-import { access, cp, lstat, mkdir, open, readdir, readFile, rename, rm, stat } from 'node:fs/promises'
+import { access, chmod, cp, lstat, mkdir, open, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import { promisify } from 'node:util'
 import type { OpResult } from '@shared/fs'
-import { VEXA_IPC, type Clash, type ClashChoice, type DuplicateGroup, type DuplicateResult, type HashAlgorithm, type RecycledItem, type UsageNode, type UsageProgress } from '@shared/vexa'
+import { VEXA_IPC, type GitStatus, type CompareResult, type CompareRow, type Clash, type ClashChoice, type DuplicateGroup, type DuplicateResult, type HashAlgorithm, type RecycledItem, type UsageNode, type UsageProgress } from '@shared/vexa'
 import { mappedDrivesFast } from './network'
+import { iconChanged, iconsInFile, setShortcutIcon, shellIcon, shortcutInfo } from './shellIcons'
 import { uniqueTarget } from './paths'
 import { copyOrMove } from './transfer'
 
@@ -463,6 +464,246 @@ async function folderHasIcon(p: string): Promise<boolean> {
   }
 }
 
+// ---------- comparing two folders ----------
+
+async function compareFolders(left: string, right: string): Promise<CompareResult> {
+  const rows: CompareRow[] = []
+  const LIMIT = 100_000
+  let more = false
+  const side = async (dir: string): Promise<Map<string, { isDir: boolean; size: number; modified: number; name: string }>> => {
+    const out = new Map<string, { isDir: boolean; size: number; modified: number; name: string }>()
+    for (const d of await readdir(dir, { withFileTypes: true }).catch(() => [])) {
+      if (d.isSymbolicLink()) continue
+      const st = await stat(join(dir, d.name)).catch(() => null)
+      if (!st) continue
+      out.set(d.name.toLowerCase(), { isDir: st.isDirectory(), size: st.isDirectory() ? 0 : st.size, modified: st.mtimeMs, name: d.name })
+    }
+    return out
+  }
+  const walk = async (rel: string): Promise<void> => {
+    if (rows.length > LIMIT) {
+      more = true
+      return
+    }
+    const [a, b] = await Promise.all([side(rel ? join(left, rel) : left), side(rel ? join(right, rel) : right)])
+    const keys = [...new Set([...a.keys(), ...b.keys()])].sort()
+    for (const k of keys) {
+      const x = a.get(k)
+      const y = b.get(k)
+      const name = (x ?? y)!.name
+      const r = rel ? `${rel}${BS}${name}` : name
+      if (x && y && x.isDir && y.isDir) {
+        await walk(r)
+        continue
+      }
+      const status: CompareRow['status'] = !y
+        ? 'only-left'
+        : !x
+          ? 'only-right'
+          : x.isDir !== y.isDir
+            ? 'differ'
+            : x.size === y.size && Math.abs(x.modified - y.modified) < 2000
+              ? 'same'
+              : Math.abs(x.modified - y.modified) < 2000
+                ? 'differ'
+                : x.modified > y.modified
+                  ? 'newer-left'
+                  : 'newer-right'
+      rows.push({ rel: r, isDir: (x ?? y)!.isDir, left: x && { size: x.size, modified: x.modified }, right: y && { size: y.size, modified: y.modified }, status })
+    }
+  }
+  await walk('')
+  return { rows, more }
+}
+
+// ---------- git (through the git the user has installed) and a terminal ----------
+
+const gitCache = new Map<string, { at: number; status: GitStatus | null }>()
+
+async function gitStatus(dir: string): Promise<GitStatus | null> {
+  const hit = gitCache.get(dir.toLowerCase())
+  if (hit && Date.now() - hit.at < 3000) return hit.status
+  let status: GitStatus | null = null
+  try {
+    // Paths are worked out from the folder as Vexa names it (git may spell it differently: long names, slashes),
+    // using where it sits inside the repository.
+    const inside = (await run('git', ['-C', dir, 'rev-parse', '--is-inside-work-tree', '--show-prefix'], { windowsHide: true, timeout: 5000 })).stdout.split(/\r?\n/)
+    if (inside[0] === 'true') {
+      const prefix = (inside[1] ?? '').trim()
+      const top = dir.replace(/[\\/]+$/, '')
+      const out = (await run('git', ['-C', dir, 'status', '--porcelain=v1', '-z', '-b', '--untracked-files=normal', '--', '.'], { windowsHide: true, timeout: 15000, maxBuffer: 32 * 1024 * 1024 })).stdout
+      const parts = out.split('\0')
+      status = { branch: '', files: {}, dirs: {} }
+      for (let i = 0; i < parts.length; i++) {
+        const p = parts[i]
+        if (!p) continue
+        if (p.startsWith('## ')) {
+          status.branch = p.slice(3).split('...')[0].replace(/^No commits yet on /, '')
+          continue
+        }
+        const x = p[0]
+        const y = p[1]
+        if (x === 'R' || x === 'C') i++ // the old name follows
+        // Relative to the repository's top; only what's inside this folder counts.
+        if (!p.slice(3).startsWith(prefix)) continue
+        const rel = p.slice(3 + prefix.length)
+        if (!rel) continue
+        const code = x === '?' ? '?' : x === 'U' || y === 'U' || (x === 'A' && y === 'A') || (x === 'D' && y === 'D') ? 'U' : y !== ' ' ? y : x
+        const full = (top + BS + rel.replace(/\//g, BS)).replace(/[\\/]+$/, '')
+        status.files[full.toLowerCase()] = code
+        // Every folder above it holds a change.
+        let d = full
+        while (d.length > top.length) {
+          d = d.slice(0, d.lastIndexOf(BS))
+          if (d.length < top.length) break
+          status.dirs[d.toLowerCase()] = 'M'
+        }
+      }
+    }
+  } catch {
+    status = null // not a repository, or no git
+  }
+  gitCache.set(dir.toLowerCase(), { at: Date.now(), status })
+  if (gitCache.size > 200) gitCache.clear()
+  return status
+}
+
+/** A terminal window in a folder: Windows Terminal when it's installed, else PowerShell. */
+async function openTerminal(dir: string): Promise<OpResult> {
+  try {
+    if (!(await stat(dir)).isDirectory()) return { ok: false, error: 'Not a folder.' }
+    const hasWt = await run('where.exe', ['wt.exe'], { windowsHide: true }).then(
+      () => true,
+      () => false
+    )
+    const child = hasWt
+      ? spawn('wt.exe', ['-d', dir], { detached: true, stdio: 'ignore' })
+      : spawn('cmd.exe', ['/c', 'start', '""', 'powershell.exe', '-NoExit'], { cwd: dir, detached: true, stdio: 'ignore', windowsHide: true })
+    child.unref()
+    return { ok: true }
+  } catch (err) {
+    return fail(err)
+  }
+}
+
+// ---------- recent files (Windows' own list, as Explorer's Quick access shows it) ----------
+
+async function recentFiles(max: number): Promise<{ path: string; name: string; when: number }[]> {
+  // Windows' own folder (not Electron's appData, which a dev profile moves).
+  const dir = join(process.env.APPDATA || join(app.getPath('home'), 'AppData', 'Roaming'), 'Microsoft', 'Windows', 'Recent')
+  const names = (await readdir(dir).catch(() => [] as string[])).filter((n) => /\.lnk$/i.test(n))
+  const links = await Promise.all(
+    names.map(async (n) => {
+      try {
+        return { lnk: join(dir, n), when: (await stat(join(dir, n))).mtimeMs }
+      } catch {
+        return null
+      }
+    })
+  )
+  const out: { path: string; name: string; when: number }[] = []
+  const seen = new Set<string>()
+  for (const l of links.filter((x): x is { lnk: string; when: number } => !!x).sort((a, b) => b.when - a.when)) {
+    if (out.length >= max) break
+    try {
+      const target = shell.readShortcutLink(l.lnk).target
+      if (!target || seen.has(target.toLowerCase())) continue
+      seen.add(target.toLowerCase())
+      const st = await stat(target).catch(() => null)
+      if (!st || st.isDirectory()) continue
+      out.push({ path: target, name: basename(target), when: l.when })
+    } catch {
+      /* not a readable shortcut */
+    }
+  }
+  return out
+}
+
+// ---------- changing an icon (folders through desktop.ini, shortcuts through the .lnk) ----------
+
+const SHELL_SECTION = '[.ShellClassInfo]'
+
+async function readIni(ini: string): Promise<{ text: string; utf16: boolean } | null> {
+  try {
+    const buf = await readFile(ini)
+    const utf16 = buf[0] === 0xff && buf[1] === 0xfe
+    return { text: utf16 ? buf.toString('utf16le').replace(/^\uFEFF/, '') : buf.toString('latin1'), utf16 }
+  } catch {
+    return null
+  }
+}
+
+/** What icon an item has now ("C:\\x.dll,3"), and whether Vexa can change it. */
+async function iconInfo(p: string): Promise<{ kind: 'folder' | 'shortcut' | null; current: string }> {
+  try {
+    const st = await stat(p)
+    if (st.isDirectory()) {
+      const ini = await readIni(join(p, 'desktop.ini'))
+      const m = ini && /^\s*IconResource\s*=\s*(.+?)\s*$/im.exec(ini.text)
+      const f = ini && /^\s*IconFile\s*=\s*(.+?)\s*$/im.exec(ini.text)
+      const i = ini && /^\s*IconIndex\s*=\s*(-?\d+)\s*$/im.exec(ini.text)
+      return { kind: 'folder', current: m ? m[1] : f ? `${f[1]},${i ? i[1] : 0}` : '' }
+    }
+    if (/\.lnk$/i.test(p)) {
+      const info = await shortcutInfo(p)
+      return { kind: info ? 'shortcut' : null, current: info?.icon ?? '' }
+    }
+  } catch {
+    /* gone */
+  }
+  return { kind: null, current: '' }
+}
+
+/** Sets (or with null, removes) a folder's or shortcut's own icon. */
+async function setIcon(p: string, location: string | null): Promise<OpResult> {
+  const { kind } = await iconInfo(p)
+  if (!kind) return { ok: false, error: 'Only folders and shortcuts can have their icon changed.' }
+  if (kind === 'shortcut') {
+    // A read-only shortcut (copied from a system folder) is unlocked for the change, then locked again.
+    const mode = (await stat(p)).mode
+    const locked = (mode & 0o200) === 0
+    if (locked) await chmod(p, 0o666)
+    const err = await setShortcutIcon(p, location ?? ',0').finally(() => (locked ? chmod(p, mode).catch(() => undefined) : undefined))
+    iconCache.delete(p.toLowerCase())
+    return err ? { ok: false, error: err } : { ok: true }
+  }
+  const ini = join(p, 'desktop.ini')
+  const old = await readIni(ini)
+  const lines = old ? old.text.split(/\r?\n/) : []
+  // Take out the icon lines of [.ShellClassInfo], then put the new one in.
+  let start = lines.findIndex((l) => l.trim().toLowerCase() === SHELL_SECTION.toLowerCase())
+  const inSection = (i: number): boolean => {
+    if (start < 0 || i <= start) return false
+    for (let n = start + 1; n <= i; n++) if (/^\s*\[/.test(lines[n])) return false
+    return true
+  }
+  const kept = lines.filter((l, i) => !(inSection(i) && /^\s*(IconResource|IconFile|IconIndex)\s*=/i.test(l)))
+  start = kept.findIndex((l) => l.trim().toLowerCase() === SHELL_SECTION.toLowerCase())
+  if (location) {
+    if (start < 0) kept.unshift(SHELL_SECTION, `IconResource=${location}`)
+    else kept.splice(start + 1, 0, `IconResource=${location}`)
+  }
+  // Nothing left but an empty section: no desktop.ini at all.
+  const meaningful = kept.filter((l) => l.trim() && l.trim().toLowerCase() !== SHELL_SECTION.toLowerCase())
+  try {
+    await run('attrib.exe', ['-s', '-h', '-r', ini]).catch(() => undefined)
+    if (!meaningful.length) await rm(ini, { force: true })
+    else {
+      const text = kept.join('\r\n').replace(/(\r\n)*$/, '\r\n')
+      // UTF-16 keeps paths with any letters; Windows reads both.
+      await writeFile(ini, old && !old.utf16 && /^[\x00-\x7f]*$/.test(text) ? Buffer.from(text, 'latin1') : Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(text, 'utf16le')]))
+      await run('attrib.exe', ['+s', '+h', ini])
+    }
+    // Explorer only reads desktop.ini of folders marked read-only (or system).
+    if (location) await run('attrib.exe', ['+r', p]).catch(() => undefined)
+    iconCache.delete(p.toLowerCase())
+    iconChanged(p)
+    return { ok: true }
+  } catch (err) {
+    return fail(err)
+  }
+}
+
 async function iconOf(p: string, isDir: boolean): Promise<string | null> {
   const key = p.toLowerCase()
   if (iconCache.has(key)) return iconCache.get(key)!
@@ -470,8 +711,12 @@ async function iconOf(p: string, isDir: boolean): Promise<string | null> {
   try {
     const ext = p.split('.').pop()?.toLowerCase() ?? ''
     if (isDir ? await folderHasIcon(p) : ICON_EXT.has(ext)) {
-      const img = await app.getFileIcon(p, { size: 'large' })
-      url = img.isEmpty() ? null : img.toDataURL()
+      // The shell's icon (what Explorer shows); Electron's own lookup gives the generic one for apps.
+      url = await shellIcon(p)
+      if (!url) {
+        const img = await app.getFileIcon(p, { size: 'large' })
+        url = img.isEmpty() ? null : img.toDataURL()
+      }
     }
   } catch {
     url = null
@@ -515,15 +760,40 @@ export function setupVexaTools(): void {
       return null
     }
   })
+  ipcMain.handle(VEXA_IPC.git, (_e, d: unknown) => (isPath(d) && /^[a-z]:[\\/]/i.test(d) ? gitStatus(d) : null))
+  ipcMain.handle(VEXA_IPC.terminal, (_e, d: unknown) => (isPath(d) ? openTerminal(d) : fail('Invalid path')))
+  ipcMain.handle(VEXA_IPC.compare, (_e, a: unknown, b: unknown) => (isPath(a) && isPath(b) ? compareFolders(a, b) : { rows: [], more: false }))
+  ipcMain.handle(VEXA_IPC.recentFiles, (_e, max: unknown) => recentFiles(Math.min(Math.max(1, Number(max) || 20), 60)))
+  ipcMain.handle(VEXA_IPC.readBytes, async (_e, p: unknown, max: unknown) => {
+    if (!isPath(p)) return null
+    const n = Math.min(Math.max(16, Number(max) || 4096), 256 * 1024)
+    try {
+      const h = await open(p, 'r')
+      try {
+        const buf = Buffer.alloc(n)
+        const { bytesRead } = await h.read(buf, 0, n, 0)
+        return new Uint8Array(buf.subarray(0, bytesRead))
+      } finally {
+        await h.close()
+      }
+    } catch {
+      return null
+    }
+  })
+  ipcMain.handle(VEXA_IPC.iconInfo, (_e, p: unknown) => (isPath(p) ? iconInfo(p) : { kind: null, current: '' }))
+  ipcMain.handle(VEXA_IPC.iconsInFile, (_e, p: unknown) => (isPath(p) ? iconsInFile(p) : []))
+  ipcMain.handle(VEXA_IPC.setIcon, (_e, p: unknown, loc: unknown) => (isPath(p) ? setIcon(p, typeof loc === 'string' && loc ? loc : null) : fail('Invalid path')))
   ipcMain.handle(VEXA_IPC.icons, async (_e, list: unknown) => {
     const out: Record<string, string | null> = {}
     if (!Array.isArray(list)) return out
-    for (const it of list.slice(0, 300)) {
-      if (it && typeof it === 'object' && isPath((it as { path: unknown }).path)) {
-        const { path, isDir } = it as { path: string; isDir: unknown }
-        out[path] = await iconOf(path, isDir === true)
-      }
-    }
+    await Promise.all(
+      list.slice(0, 300).map(async (it) => {
+        if (it && typeof it === 'object' && isPath((it as { path: unknown }).path)) {
+          const { path, isDir } = it as { path: string; isDir: unknown }
+          out[path] = await iconOf(path, isDir === true)
+        }
+      })
+    )
     return out
   })
 }

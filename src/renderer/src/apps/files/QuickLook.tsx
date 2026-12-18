@@ -7,6 +7,7 @@ import { OFFICE_EXTS, type OfficePreview } from '@shared/office'
 import { mediaUrl } from '@shared/media'
 import { KIND_COLOR, KIND_ICON, kindOf, typeLabel } from './fileTypes'
 import { isModel } from './modelExts'
+import { ArchiveTree, HexView, looksBinary } from './Previews'
 
 /** three.js loads only when a model is opened. */
 const ModelView = lazy(() => import('./ModelView'))
@@ -289,10 +290,12 @@ export function QuickLook({ entries, index, resolve, onIndex, onClose, onOpen }:
         <ModelView path={real} />
       </Suspense>
     )
+  else if (kind === 'archive') body = <ArchiveTree path={real} archiveSize={entry.size} />
+  else if (text !== null && looksBinary(text)) body = <HexView path={real} />
   else if (text !== null && isMarkdown(entry.name)) body = <MarkdownLook text={text} path={real} />
   else if (kind === 'pdf') body = <iframe className="ql-pdf" src={`${mediaUrl('file', real)}#toolbar=0&navpanes=0`} title={entry.name} />
   else if (text !== null) body = <pre className="ql-text">{text}</pre>
-  else body = <div className="ql-icon"><Icon size={96} color={KIND_COLOR[kind]} strokeWidth={1.1} /><p>No preview for this kind of file.</p></div>
+  else body = <HexView path={real} />
 
   return (
     <div className="quicklook-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>

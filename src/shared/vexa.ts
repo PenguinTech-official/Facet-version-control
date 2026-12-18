@@ -85,5 +85,44 @@ export const VEXA_IPC = {
   scanProgress: 'vexa:scan-progress',
   folderSizes: 'vexa:folder-sizes',
   checksum: 'vexa:checksum',
-  icons: 'vexa:icons'
+  icons: 'vexa:icons',
+  iconInfo: 'vexa:icon-info',
+  iconsInFile: 'vexa:icons-in-file',
+  setIcon: 'vexa:set-icon',
+  readBytes: 'vexa:read-bytes',
+  recentFiles: 'vexa:recent-files',
+  compare: 'vexa:compare',
+  git: 'vexa:git',
+  terminal: 'vexa:terminal'
 } as const
+
+/** One side of a compared item. */
+export interface CompareSide {
+  size: number
+  modified: number
+}
+
+/** An item found in either folder, by its path inside them ("photos/a.jpg"). */
+export interface CompareRow {
+  rel: string
+  isDir: boolean
+  left?: CompareSide
+  right?: CompareSide
+  /** same; newer on one side; only on one side; differ = same date, other size (or a file against a folder). */
+  status: 'same' | 'newer-left' | 'newer-right' | 'only-left' | 'only-right' | 'differ'
+}
+
+export interface CompareResult {
+  rows: CompareRow[]
+  /** Stopped at the limit (very large folders). */
+  more: boolean
+}
+
+/** Git state of the files in a folder that's in a repository. */
+export interface GitStatus {
+  branch: string
+  /** Lower-case full path → M modified, A added, D deleted, R renamed, ? untracked, ! ignored, U conflict. */
+  files: Record<string, string>
+  /** Folders holding changes (lower-case full path). */
+  dirs: Record<string, string>
+}

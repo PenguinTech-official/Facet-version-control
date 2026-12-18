@@ -1,6 +1,15 @@
 import type React from 'react'
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
+  GalleryHorizontalEnd as GalleryIcon,
+  Palette,
+  SquareTerminal,
+  GitBranch,
+  Folder,
+  ChevronDown,
+  FolderInput,
+  BookmarkPlus,
+  Shapes,
   StarOff,
   Star,
   Tag,
@@ -66,11 +75,22 @@ import { JobsCenter, useJobs } from './JobsPanel'
 import { NetworkPage } from './NetworkPage'
 import { AppIcon } from '../../components/AppIcon'
 import { NETWORK, splitUnc } from '@shared/network'
-import { RECYCLE } from '@shared/vexa'
+import { RECYCLE, type GitStatus } from '@shared/vexa'
 import { EscapeCloses, RecycleBinPage, recycleChanged } from './RecycleBin'
 import { DiskUsage } from './DiskUsage'
 import { Duplicates } from './Duplicates'
+import { Compare } from './Compare'
 import { BatchRename } from './BatchRename'
+import { HomeStrip } from './HomeStrip'
+import { FOLDER_COLORS, setFolderColor, useFolderColors } from './folderColors'
+import { forgetVisit, frequentFolders, removeSearch, saveSearch, savedSearches, useSavedVersion, visitFolder, type SavedSearch } from './saved'
+import { ChangeIconDialog } from './ChangeIcon'
+import { ArchiveTree, HexView, looksBinary } from './Previews'
+import { readExif, type PhotoInfo } from './exif'
+import { isModel } from './modelExts'
+
+/** three.js loads only when a model is shown. */
+const ModelView = lazy(() => import('./ModelView'))
 import { TAG_PREFIX, TAGS, isStarred, isTagPath, setTag, starred, tagCounts, tagInfo, tagLookup, taggedWith, toggleStar, useTagsVersion, type TagId } from './tags'
 
 /** Files whose icon comes from Windows (an app's own icon); folders too, when desktop.ini gives them one. */
@@ -85,7 +105,7 @@ const tagDot = (color: string): LucideIcon =>
   )) as unknown as LucideIcon
 
 /** A tool over the folder view: what takes space (treemap) or duplicate files, for a folder or drive. */
-type Tool = { kind: 'usage' | 'dups'; root: string } | null
+type Tool = { kind: 'usage' | 'dups'; root: string } | { kind: 'compare'; root: string; other: string } | null
 
 /** Recycles one or more items from a tool, with undo; false if it failed. */
 async function trashFromTool(paths: string[], say: (m: string, error?: boolean) => void): Promise<boolean> {
@@ -102,6 +122,7 @@ async function trashFromTool(paths: string[], say: (m: string, error?: boolean) 
 
 function ToolOverlay({ tool, onClose, onOpen, say }: { tool: Tool; onClose(): void; onOpen(p: string): void; say(m: string, error?: boolean): void }) {
   if (!tool) return null
+  if (tool.kind === 'compare') return <Compare left={tool.root} right={tool.other} onClose={onClose} onOpen={(p) => (onClose(), onOpen(p))} say={say} />
   return tool.kind === 'usage' ? (
     <DiskUsage root={tool.root} onClose={onClose} onOpen={(p) => (onClose(), onOpen(p))} onTrash={(p) => trashFromTool([p], say)} />
   ) : (
@@ -111,13 +132,13 @@ function ToolOverlay({ tool, onClose, onOpen, say }: { tool: Tool; onClose(): vo
 import { Menu, type MenuEntry } from '../../components/Menu'
 import { TextFieldMenus } from '../../components/TextMenu'
 import { ClashHost, transferFiles } from './Clash'
-import { lastUndo, record, undoLast } from './undo'
+import { lastUndo, onUndoChange, record, undoHistory, undoLast } from './undo'
 import { ImageViewer } from './ImageViewer'
 import { PropertiesDialog } from './Properties'
 import { FontView, OfficeView, QuickLook, isFont, isOffice } from './QuickLook'
 import { NO_REFINEMENT, RefineButton, refineSummary, refineTest, type Refinement } from './Refine'
 import type { ContentEvent, ContentHit } from '@shared/office'
-import { isAmbiguous, isMedia as isMediaExt, isText, mediaUrl } from '@shared/media'
+import { isAmbiguous, isMedia as isMediaExt, isText, mediaUrl, formatTime } from '@shared/media'
 import { TitleBar } from '../../components/TitleBar'
 import { isTyping, useAppKeys, useModuleKeys } from '../../hooks/useShortcuts'
 import type { Command } from '../../store'
@@ -179,6 +200,8 @@ const ROW_H = 32
 const GRID_MIN_W = 112
 const GRID_H = 132
 const GRID_GAP = 4
+const GALLERY_MIN_W = 200
+const GALLERY_H = 180
 const LIST_PAD_X = 8
 const LIST_PAD_TOP = 4
 const GRID_PAD_TOP = 10
@@ -194,7 +217,7 @@ interface Sort {
 
 /** Each folder remembers its view and sort once you change them (like Explorer); others use the default. */
 interface FolderView {
-  view?: 'list' | 'grid'
+  view?: 'list' | 'grid' | 'gallery'
   sort?: Sort
 }
 const VIEWS_KEY = 'facet.vexa.folderViews'
@@ -410,6 +433,8 @@ let nextSearchId = 1
 interface PaneProps {
   /** The sidebar asked this tab to open a tool (n changes each time). */
   toolRequest?: { kind: 'usage' | 'dups'; root: string; n: number } | null
+  /** Run a saved search (from the sidebar). */
+  searchRequest?: { search: SavedSearch; n: number } | null
   /**
    * Zyvera, the archive manager: the same view, without the sidebar and kept inside one archive;
    * folders outside it open in Vexa.
@@ -469,7 +494,7 @@ export function Pane(props: PaneProps) {
   const [cursor, setCursor] = useState<string | null>(null)
   const [sort, setSort] = useState<Sort>({ key: 'name', asc: true })
   /** This folder's own view, if it has one (else the default from Settings). */
-  const [folderView, setFolderView] = useState<'list' | 'grid' | null>(null)
+  const [folderView, setFolderView] = useState<'list' | 'grid' | 'gallery' | null>(null)
   const [dirSizes, setDirSizes] = useState<Record<string, number | null>>({})
   const [tool, setTool] = useState<Tool>(null)
   const typeAhead = useRef({ text: '', at: 0 })
@@ -479,6 +504,13 @@ export function Pane(props: PaneProps) {
   const [sysIcons, setSysIcons] = useState<Record<string, string | null>>({})
   /** Several items selected and F2: the batch rename dialog. */
   const [batch, setBatch] = useState<FileEntry[] | null>(null)
+  const [homeMenu, setHomeMenu] = useState<{ x: number; y: number; entries: MenuEntry[] } | null>(null)
+  /** The toolbar's drop-down menus: undo history, Tag, Move to, Copy to. */
+  const [barMenu, setBarMenu] = useState<{ x: number; y: number; label: string; entries: MenuEntry[] } | null>(null)
+  const [undoLabels, setUndoLabels] = useState<string[]>(() => undoHistory())
+  useEffect(() => onUndoChange(() => setUndoLabels(undoHistory())), [])
+  /** The folder or shortcut whose icon is being changed. */
+  const [iconFor, setIconFor] = useState<string | null>(null)
   const [folderSizesOn, setFolderSizesOn] = useState(() => localStorage.getItem(FOLDER_SIZES_KEY) !== '0')
   const [filter, setFilter] = useState('')
   /** The search box looks in every subfolder too (else it only filters this folder). Remembered. */
@@ -867,8 +899,9 @@ export function Pane(props: PaneProps) {
   // ---------- virtual list: only the rows in view (plus a margin) are rendered ----------
 
   const viewMode = folderView ?? settings.filesView
-  const listView = viewMode !== 'grid'
-  const setView = (v: 'list' | 'grid'): void => {
+  const gallery = viewMode === 'gallery'
+  const listView = viewMode !== 'grid' && !gallery
+  const setView = (v: 'list' | 'grid' | 'gallery'): void => {
     setFolderView(v)
     if (path && !search) saveFolderView(path, { view: v })
   }
@@ -892,8 +925,8 @@ export function Pane(props: PaneProps) {
       el.removeEventListener('scroll', measure)
     }
   }, [])
-  const cols = listView ? 1 : Math.max(1, Math.floor((viewport.width - LIST_PAD_X * 2 + GRID_GAP) / (GRID_MIN_W + GRID_GAP)))
-  const rowH = listView ? ROW_H : GRID_H + GRID_GAP
+  const cols = listView ? 1 : Math.max(1, Math.floor((viewport.width - LIST_PAD_X * 2 + GRID_GAP) / ((gallery ? GALLERY_MIN_W : GRID_MIN_W) + GRID_GAP)))
+  const rowH = listView ? ROW_H : (gallery ? GALLERY_H : GRID_H) + GRID_GAP
   /** Space above the first row: the list padding, plus the column headers in details view. */
   const headH = listView ? LIST_PAD_TOP + (headRef.current?.offsetHeight ?? 31) + 2 : GRID_PAD_TOP
   const totalRows = Math.ceil(shown.length / cols)
@@ -938,6 +971,46 @@ export function Pane(props: PaneProps) {
     setSort(next)
     if (path && !search && key !== 'folder') saveFolderView(path, { sort: next })
   }
+
+  const folderColors = useFolderColors()
+
+  /** Git state when this folder is in a repository (option B: coloured names and a Git column). */
+  const [git, setGit] = useState<GitStatus | null>(null)
+  useEffect(() => {
+    if (!path || archive || !/^[a-z]:\\/i.test(path)) return setGit(null)
+    let live = true
+    const t = setTimeout(() => void window.facet.vexa.git(path).then((g) => live && setGit(g)), 150)
+    return () => {
+      live = false
+      clearTimeout(t)
+    }
+    // Entries change after every reload, so the status follows renames and edits.
+  }, [path, archive, entries])
+  const gitOf = (p: string): string | undefined => (git ? (git.files[p.toLowerCase()] ?? git.dirs[p.toLowerCase()]) : undefined)
+  const showGit = !!git && !search
+
+  const isHome = !!path && places.some((p) => p.kind === 'home' && p.path.toLowerCase() === path.toLowerCase())
+
+  // Folders opened often show on Home.
+  useEffect(() => {
+    if (path && /^[a-z]:\\|^\\\\/i.test(path) && !archive) visitFolder(path)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [path])
+
+  // A saved search clicked in the sidebar: go to its folder and search again.
+  useEffect(() => {
+    const r = props.searchRequest
+    if (!r) return
+    navigate(r.search.root)
+    setContents(r.search.content)
+    setRefine(r.search.refine)
+    if (!r.search.content) {
+      setDeep(true)
+      localStorage.setItem('facet.vexa.searchDeep', '1')
+    }
+    setFilter(r.search.query)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [props.searchRequest])
 
   // A tag page follows tag changes.
   useEffect(() => {
@@ -1203,6 +1276,38 @@ export function Pane(props: PaneProps) {
     if (r?.[0] && !archive) record.renamed(e.path, r[0])
   }
 
+  /**
+   * Like Explorer: click the name of the item that's already the only one selected, wait a moment, and it's
+   * renamed in place. A double-click, a drag or another click in between cancels it.
+   */
+  const slowClick = useRef<{ timer: ReturnType<typeof setTimeout> | null; path: string } | null>(null)
+  const cancelSlowClick = (): void => {
+    if (slowClick.current?.timer) clearTimeout(slowClick.current.timer)
+    slowClick.current = null
+  }
+  const armSlowClick = (e: FileEntry, ev: React.MouseEvent): void => {
+    const was = slowClick.current
+    cancelSlowClick()
+    if (was) return // a second click soon after: a double-click, not a rename
+    const onName = !!(ev.target as HTMLElement).closest('.item-name')
+    const alone = selected.size === 1 && selected.has(e.path)
+    if (!onName || !alone || ev.shiftKey || ev.ctrlKey || ev.metaKey || ev.altKey || (archive && !editable) || renaming || !path || isTagPath(path)) return
+    const x = ev.clientX
+    const y = ev.clientY
+    const up = (u: MouseEvent): void => {
+      window.removeEventListener('mouseup', up, true)
+      if (slowClick.current?.path !== e.path) return
+      if (Math.abs(u.clientX - x) > 4 || Math.abs(u.clientY - y) > 4) return cancelSlowClick()
+      slowClick.current.timer = setTimeout(() => {
+        slowClick.current = null
+        startRename(e)
+      }, 600)
+    }
+    slowClick.current = { timer: null, path: e.path }
+    window.addEventListener('mouseup', up, true)
+  }
+  useEffect(() => cancelSlowClick, [path])
+
   /** F2: one item is renamed in place; several get the batch rename dialog. */
   const renameSelection = (): void => {
     if (selectedEntries.length > 1 && !archive && !search) setBatch(selectedEntries)
@@ -1228,11 +1333,56 @@ export function Pane(props: PaneProps) {
   }
 
   /** Ctrl+Z: puts back the last change made in this window. */
-  const undo = async (): Promise<void> => {
-    const r = await undoLast()
-    if (!r) return say('Nothing to undo.')
-    if (!r.result.ok) say(r.result.error === 'Cancelled.' ? 'Cancelled' : `Couldn't undo “${r.label}”: ${r.result.error}`, true)
-    else say(r.result.note ?? `Undid: ${r.label}`, !!r.result.note)
+  /** Move to… / Copy to…: a folder opened often, a place, or one picked. */
+  const sendTo = (ev: React.MouseEvent<HTMLButtonElement>, move: boolean): void => {
+    const r = ev.currentTarget.getBoundingClientRect()
+    const list = selectedEntries.map((x) => x.path)
+    const n = list.length
+    const go = (dest: string): void => {
+      const name = dest.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || dest
+      void run(transferFiles(list, dest, move), `${move ? 'Moved' : 'Copied'} ${n.toLocaleString()} items to ${name}`)
+    }
+    const folderName = (p: string): string => p.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || p
+    const known = places.filter((p) => p.kind !== 'drive' && p.path.toLowerCase() !== path?.toLowerCase())
+    const inside = (p: string): boolean => list.some((x) => p.toLowerCase() === x.toLowerCase() || p.toLowerCase().startsWith(x.toLowerCase() + '\\'))
+    const freq = frequentFolders(12, [...places.map((p) => p.path), ...(path ? [path] : [])]).filter((p) => !inside(p)).slice(0, 6)
+    setBarMenu({
+      x: r.left,
+      y: r.bottom + 4,
+      label: move ? 'Move to' : 'Copy to',
+      entries: [
+        ...freq.map((p) => ({ label: folderName(p), icon: Folder, run: () => go(p) })),
+        ...(freq.length ? [null] : []),
+        ...known.map((p) => ({ label: p.name, icon: PLACE_ICON[p.kind], run: () => go(p.path) })),
+        null,
+        {
+          label: 'Choose a folder…',
+          icon: FolderOpen,
+          run: () => void window.facet.fs.pick({ folders: true }).then(([d]) => d && go(d))
+        }
+      ]
+    })
+  }
+
+  /** Undoes the newest step, or (from the history menu) the newest n steps, stopping at the first that fails. */
+  const undo = async (n = 1): Promise<void> => {
+    let done = 0
+    let last = ''
+    for (let i = 0; i < n; i++) {
+      const r = await undoLast()
+      if (!r) {
+        if (!done) say('Nothing to undo.')
+        break
+      }
+      if (!r.result.ok) {
+        say(r.result.error === 'Cancelled.' ? 'Cancelled' : `Couldn't undo “${r.label}”: ${r.result.error}`, true)
+        done = -1
+        break
+      }
+      done++
+      last = r.result.note ?? `Undid: ${r.label}`
+    }
+    if (done > 0) say(done === 1 ? last : `Undid ${done} steps`)
     if (path) load(path, true)
     refreshSearch()
     recycleChanged()
@@ -1650,6 +1800,20 @@ export function Pane(props: PaneProps) {
               >
                 <FolderTree size={13} />
               </button>
+              {filter.trim() && path && !archive && searchRoots.length > 0 && (
+                <button
+                  className="icon-btn search-scope"
+                  onClick={() => {
+                    const folder = path.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || path
+                    saveSearch({ name: `${filter.trim()} in ${folder}`, root: path, query: filter.trim(), content: contents && canSearchContents, refine })
+                    say('Saved to the sidebar')
+                  }}
+                  aria-label="Save this search"
+                  title="Save this search to the sidebar"
+                >
+                  <BookmarkPlus size={13} />
+                </button>
+              )}
             </label>
             <RefineButton value={refine} onChange={setRefine} />
           </div>
@@ -1736,8 +1900,27 @@ export function Pane(props: PaneProps) {
                 <button className="tool-btn" onClick={() => setCompressItems(selectedEntries)} disabled={!selectedEntries.length || !!progress} aria-label="Add to archive (ZIP, 7z, TAR…)" title="Add to archive (ZIP, 7z, TAR…)">
                   <FileArchive size={16} />
                 </button>
+                <span className="toolbar-sep" />
+                <div className="split-btn">
+                  <button className="tool-btn" onClick={() => void undo()} disabled={!undoLabels.length} aria-label="Undo (Ctrl+Z)" title={undoLabels.length ? `Undo ${undoLabels[0]} (Ctrl+Z)` : 'Nothing to undo'}>
+                    <Undo2 size={16} />
+                  </button>
+                  <button
+                    className="tool-btn narrow"
+                    disabled={!undoLabels.length}
+                    aria-label="Undo history"
+                    title="Undo history"
+                    onClick={(ev) => {
+                      const r = ev.currentTarget.getBoundingClientRect()
+                      setBarMenu({ x: r.left, y: r.bottom + 4, label: 'Undo history', entries: undoLabels.slice(0, 20).map((l, i) => ({ label: i ? `Undo back to “${l}” (${i + 1} steps)` : `Undo ${l}`, icon: Undo2, run: () => void undo(i + 1) })) })
+                    }}
+                  >
+                    <ChevronDown size={12} />
+                  </button>
+                </div>
               </>
             )}
+            {barMenu && <Menu x={barMenu.x} y={barMenu.y} label={barMenu.label} entries={barMenu.entries} onClose={() => setBarMenu(null)} />}
             {other && (
               <>
                 <span className="toolbar-sep" />
@@ -1759,8 +1942,11 @@ export function Pane(props: PaneProps) {
               <button role="radio" aria-checked={listView} className={listView ? 'on' : ''} onClick={() => setView('list')} aria-label="Details" title="Details">
                 <List size={15} />
               </button>
-              <button role="radio" aria-checked={!listView} className={!listView ? 'on' : ''} onClick={() => setView('grid')} aria-label="Icons" title="Icons">
+              <button role="radio" aria-checked={!listView && !gallery} className={!listView && !gallery ? 'on' : ''} onClick={() => setView('grid')} aria-label="Icons" title="Icons">
                 <LayoutGrid size={15} />
+              </button>
+              <button role="radio" aria-checked={gallery} className={gallery ? 'on' : ''} onClick={() => setView('gallery')} aria-label="Gallery" title="Gallery: big pictures">
+                <GalleryIcon size={15} />
               </button>
             </div>
             <button className={`tool-btn${showPreview ? ' pressed' : ''}`} onClick={() => setShowPreview((x) => !x)} aria-label="Preview pane" title="Preview pane" aria-pressed={showPreview}>
@@ -1772,11 +1958,69 @@ export function Pane(props: PaneProps) {
               </button>
             )}
           </div>
+          {selectedEntries.length >= 2 && !search && !archive && (
+            <div className="sel-bar" role="toolbar" aria-label="Selection">
+              <span className="sel-count">{selectedEntries.length.toLocaleString()} selected</span>
+              <span className="toolbar-sep" />
+              <button
+                className="tool-btn labeled"
+                onClick={(ev) => {
+                  const r = ev.currentTarget.getBoundingClientRect()
+                  const paths = selectedEntries.map((x) => x.path)
+                  setBarMenu({ x: r.left, y: r.bottom + 4, label: 'Tag', entries: [...TAGS.map((t) => ({ label: t.name, icon: tagDot(t.color), run: () => setTag(paths, t.id) })), null, { label: 'No tag', icon: X, run: () => setTag(paths, null) }] })
+                }}
+              >
+                <Tag size={15} /> Tag
+              </button>
+              <button className="tool-btn labeled" onClick={() => setCompressItems(selectedEntries)} disabled={!!progress}>
+                <FileArchive size={15} /> Zip
+              </button>
+              <button className="tool-btn labeled" onClick={(ev) => sendTo(ev, true)}>
+                <FolderInput size={15} /> Move to…
+              </button>
+              <button className="tool-btn labeled" onClick={(ev) => sendTo(ev, false)}>
+                <Copy size={15} /> Copy to…
+              </button>
+              <span className="spacer" />
+              <button className="tool-btn" onClick={() => setSelected(new Set())} aria-label="Clear the selection" title="Clear the selection (Esc)">
+                <X size={15} />
+              </button>
+            </div>
+          )}
 
+          {isHome && !search && !filter && (
+            <HomeStrip
+              skip={places.map((p) => p.path)}
+              thumb={(p, fallback) => <Thumb path={p} fallback={fallback} />}
+              onOpenFile={(p) => void window.facet.fs.stat(p).then((st) => st && open({ name: st.name, path: st.path, isDir: false, size: st.size, modified: st.modified, created: st.created, ext: (st.name.split('.').pop() ?? '').toLowerCase(), hidden: false, isLink: false }))}
+              onOpenFolder={(p) => navigate(p)}
+              onMenu={(ev, p, isDir) => {
+                ev.preventDefault()
+                setHomeMenu({
+                  x: ev.clientX,
+                  y: ev.clientY,
+                  entries: isDir
+                    ? [
+                        { label: 'Open', icon: FolderOpen, run: () => navigate(p) },
+                        ...(props.onOpenTab ? [{ label: 'Open in new tab', icon: Plus, run: () => props.onOpenTab!(p) }] : []),
+                        { label: 'Copy path', icon: Link, run: () => void navigator.clipboard.writeText(p) },
+                        null,
+                        { label: 'Remove from frequent folders', icon: X, run: () => forgetVisit(p) }
+                      ]
+                    : [
+                        { label: 'Open', icon: FolderOpen, run: () => void window.facet.fs.open(p) },
+                        { label: 'Open file location', icon: FolderSearch, run: () => openLocation(p) },
+                        { label: 'Copy path', icon: Link, run: () => void navigator.clipboard.writeText(p) }
+                      ]
+                })
+              }}
+            />
+          )}
+          {homeMenu && <Menu x={homeMenu.x} y={homeMenu.y} label="Recent" entries={homeMenu.entries} onClose={() => setHomeMenu(null)} />}
           <div className="files-body">
             <div
               ref={listRef}
-              className={`files-list ${listView ? 'list' : 'grid'}${search ? ' searching' : ''}`}
+              className={`files-list ${listView ? 'list' : gallery ? 'grid gallery' : 'grid'}${search ? ' searching' : ''}${showGit ? ' with-git' : ''}`}
               tabIndex={0}
               onContextMenu={(e) => e.target === e.currentTarget && path && onContext(e, null)}
               onMouseDown={(e) => e.target === e.currentTarget && setSelected(new Set())}
@@ -1884,6 +2128,11 @@ export function Pane(props: PaneProps) {
                           {sorted && sort.key === key && (sort.asc ? <ArrowUp size={12} /> : <ArrowDown size={12} />)}
                         </button>
                       ))}
+                      {showGit && (
+                        <span className="col col-git" title={git.branch ? `Branch ${git.branch}` : 'Git'}>
+                          <GitBranch size={12} /> {git.branch || 'Git'}
+                        </span>
+                      )}
                     </div>
                   )}
                   {firstRow > 0 && <div className="virtual-pad" style={{ height: firstRow * rowH - (listView ? 0 : GRID_GAP) }} aria-hidden />}
@@ -1892,6 +2141,8 @@ export function Pane(props: PaneProps) {
                       key={e.path}
                       entry={e}
                       list={listView}
+                      gallery={gallery}
+                      tint={e.isDir ? folderColors[e.path.toLowerCase()] : undefined}
                       selected={selected.has(e.path)}
                       cut={cutPaths.has(e.path)}
                       location={search ? locationOf(e.path, search.roots) : undefined}
@@ -1899,20 +2150,27 @@ export function Pane(props: PaneProps) {
                       matchLength={search?.query.length ?? 0}
                       renaming={renaming === e.path}
                       onMouseDown={(ev) => {
+                        if (ev.button === 0) armSlowClick(e, ev)
                         if (ev.button === 0) select(e, ev)
                         else if (ev.button === 1 && e.isDir && props.onOpenTab) {
                           ev.preventDefault()
                           props.onOpenTab(e.path)
                         }
                       }}
-                      onOpen={() => open(e)}
+                      onOpen={() => {
+                        cancelSlowClick()
+                        open(e)
+                      }}
                       onContext={(ev) => onContext(ev, e)}
                       onRename={(name) => rename(e, name)}
                       dropTarget={drop?.dest === e.path}
                       dirSize={e.isDir ? dirSizes[e.path] : undefined}
                       tag={tagOf(e.path)}
                       sysIcon={sysIcons[e.path]}
+                      git={showGit ? gitOf(e.path) : undefined}
+                      gitColumn={showGit}
                       onDragStart={(ev) => {
+                        cancelSlowClick()
                         ev.preventDefault()
                         // Windows needs real files at the moment a drag starts; archive items aren't extracted yet.
                         if (archive) return say('To take files out of an archive, use Copy and Paste or Extract.')
@@ -2000,6 +2258,23 @@ export function Pane(props: PaneProps) {
             {props.showJobs && <JobsCenter jobs={jobs} open={jobsOpen} onOpenChange={setJobsOpen} onDismiss={dismissJob} />}
           </footer>
 
+          {iconFor && (
+            <ChangeIconDialog
+              path={iconFor}
+              onClose={() => setIconFor(null)}
+              onDone={(m, err) => {
+                const p = iconFor
+                setIconFor(null)
+                say(m, err)
+                if (!err)
+                  setSysIcons((s) => {
+                    const next = { ...s }
+                    delete next[p]
+                    return next
+                  })
+              }}
+            />
+          )}
           {batch && (
             <BatchRename
               items={batch}
@@ -2122,6 +2397,11 @@ export function Pane(props: PaneProps) {
               set: (t) => setTag(selectedEntries.map((e) => e.path), t),
               star: menu.target?.isDir && selectedEntries.length === 1 && !archive ? { on: isStarred(menu.target.path), toggle: () => toggleStar(menu.target!.path) } : undefined
             }}
+            coloring={
+              !archive && selectedEntries.length > 0 && selectedEntries.every((e) => e.isDir)
+                ? { current: menu.target ? folderColors[menu.target.path.toLowerCase()] : undefined, set: (c) => setFolderColor(selectedEntries.map((e) => e.path), c) }
+                : undefined
+            }
             onClose={() => setMenu(null)}
             actions={{
               open: () => selectedEntries.slice(0, 10).forEach(open),
@@ -2154,7 +2434,19 @@ export function Pane(props: PaneProps) {
               properties: () => path && setPropsFor(menu.target ? selectedEntries.map((e) => e.path) : [path]),
               openLocation: () => menu.target && openLocation(menu.target.path),
               undo: () => void undo(),
+              changeIcon: () => menu.target && setIconFor(menu.target.path),
               usage: () => (menu.target ? setTool({ kind: 'usage', root: menu.target.path }) : path && setTool({ kind: 'usage', root: path })),
+              terminal: () => {
+                const dir = menu.target?.path ?? path
+                if (dir) void window.facet.vexa.terminal(dir).then((r) => !r.ok && say(r.error, true))
+              },
+              compare: () => {
+                const root = menu.target?.path ?? path
+                if (!root) return
+                const there = props.other?.path
+                if (there && !props.other?.archive && there.toLowerCase() !== root.toLowerCase() && /^[a-z]:\\|^\\\\/i.test(there)) return setTool({ kind: 'compare', root, other: there })
+                void window.facet.fs.pick({ folders: true }).then(([d]) => d && setTool({ kind: 'compare', root, other: d }))
+              },
               duplicates: () => (menu.target ? setTool({ kind: 'dups', root: menu.target.path }) : path && setTool({ kind: 'dups', root: path })),
               cut: () => copy(true),
               copy: () => copy(false),
@@ -2456,24 +2748,40 @@ interface ItemProps {
   tag?: TagId
   /** Windows' icon for it (apps, shortcuts, folders with their own icon), as a data URL. */
   sysIcon?: string | null
+  /** Its git state (M, A, D, R, ?, U, !), when the folder is in a repository. */
+  git?: string
+  gitColumn?: boolean
+  /** Big pictures, names only on hover. */
+  gallery?: boolean
+  /** A folder's colour, chosen by the user. */
+  tint?: string
 }
 
-function Item({ entry: e, list, selected, cut, location, match, matchLength = 0, renaming, onMouseDown, onOpen, onContext, onRename, onDragStart, dropTarget, dirSize, tag, sysIcon }: ItemProps) {
+const GIT_LABEL: Record<string, string> = { M: 'Modified', A: 'Added', D: 'Deleted', R: 'Renamed', C: 'Copied', '?': 'Untracked', U: 'Conflict', '!': 'Ignored', T: 'Type changed' }
+const GIT_CLASS: Record<string, string> = { M: 'm', A: 'a', D: 'd', R: 'a', C: 'a', '?': 'u', U: 'x', '!': 'i', T: 'm' }
+
+function Item({ entry: e, list, selected, cut, location, match, matchLength = 0, renaming, onMouseDown, onOpen, onContext, onRename, onDragStart, dropTarget, dirSize, tag, sysIcon, git, gitColumn, gallery, tint }: ItemProps) {
   const kind = kindOf(e)
   const Icon = KIND_ICON[kind]
   const thumb = !list && (kind === 'image' || kind === 'video' || kind === 'pdf')
-  const cls = `${list ? 'list-row' : 'grid-item'}${selected ? ' selected' : ''}${dropTarget ? ' drop-target' : ''}${cut ? ' cut' : ''}${e.hidden ? ' hidden-file' : ''}`
+  const color = tint ?? KIND_COLOR[kind]
+  const cls = `${list ? 'list-row' : 'grid-item'}${thumb ? ' has-thumb' : ''}${selected ? ' selected' : ''}${dropTarget ? ' drop-target' : ''}${cut ? ' cut' : ''}${e.hidden ? ' hidden-file' : ''}`
 
   const dot = tag && !renaming ? <span className="tag-dot" style={{ background: tagInfo(tag)?.color }} title={`${tagInfo(tag)?.name} tag`} /> : null
   const name = renaming ? (
     <RenameBox name={e.name} isDir={e.isDir} onDone={onRename} />
   ) : (
-    <span className="item-name">
+    <span className={`item-name${git ? ` git-${GIT_CLASS[git] ?? 'm'}` : ''}`}>
       {e.name}
       {dot}
     </span>
   )
-  const sys = (size: number) => (sysIcon ? <img src={sysIcon} width={size} height={size} className="item-icon sys-icon" alt="" draggable={false} /> : null)
+  const sys = (size: number) =>
+    sysIcon ? (
+      <span className={`sys-icon-wrap${e.ext === 'lnk' || e.ext === 'url' ? ' shortcut' : ''}`} style={{ width: size, height: size }}>
+        <img src={sysIcon} width={size} height={size} className="item-icon sys-icon" alt="" draggable={false} />
+      </span>
+    ) : null
 
   return (
     <div
@@ -2491,7 +2799,7 @@ function Item({ entry: e, list, selected, cut, location, match, matchLength = 0,
       {list ? (
         <>
           <span className="col col-name">
-            {sys(16) ?? <Icon size={16} color={KIND_COLOR[kind]} className="item-icon" />}
+            {sys(16) ?? <Icon size={16} color={color} fill={tint ? `${tint}55` : 'none'} className="item-icon" />}
             {name}
           </span>
           {match ? (
@@ -2509,10 +2817,13 @@ function Item({ entry: e, list, selected, cut, location, match, matchLength = 0,
           {location === undefined && <span className="col col-type">{typeLabel(e)}</span>}
           {/* No date yet = a quick listing or a search result whose details haven't come: no size either. */}
           <span className="col col-size">{e.isDir ? (typeof dirSize === 'number' ? formatSize(dirSize) : '') : !e.modified ? '' : formatSize(e.size)}</span>
+          {gitColumn && <span className={`col col-git${git ? ` git-${GIT_CLASS[git] ?? 'm'}` : ''}`}>{git ? (e.isDir && git === 'M' ? 'Changes inside' : (GIT_LABEL[git] ?? git)) : ''}</span>}
         </>
       ) : (
         <>
-          <span className="grid-thumb">{thumb ? <Thumb path={e.path} fallback={<Icon size={44} color={KIND_COLOR[kind]} strokeWidth={1.4} />} /> : (sys(44) ?? <Icon size={44} color={KIND_COLOR[kind]} strokeWidth={1.4} />)}</span>
+          <span className="grid-thumb" title={gallery ? e.name : undefined}>
+            {thumb ? <Thumb path={e.path} size={gallery ? 384 : 192} fallback={<Icon size={gallery ? 72 : 44} color={color} strokeWidth={1.4} />} /> : (sys(gallery ? 72 : 44) ?? <Icon size={gallery ? 72 : 44} color={color} fill={tint ? `${tint}55` : 'none'} strokeWidth={1.4} />)}
+          </span>
           {name}
         </>
       )}
@@ -2555,10 +2866,10 @@ function PdfViewer({ name, path, onClose, onAuralis, onDocura, onDefault }: { na
 }
 
 /** Shell thumbnails load lazily as items scroll into view. */
-function Thumb({ path, fallback }: { path: string; fallback: React.ReactNode }) {
+function Thumb({ path, fallback, size = 192 }: { path: string; fallback: React.ReactNode; size?: number }) {
   const [failed, setFailed] = useState(false)
   if (failed) return <>{fallback}</>
-  return <img src={mediaUrl('thumb', path, { s: 192 })} alt="" loading="lazy" decoding="async" draggable={false} onError={() => setFailed(true)} />
+  return <img src={mediaUrl('thumb', path, { s: size })} alt="" loading="lazy" decoding="async" draggable={false} onError={() => setFailed(true)} />
 }
 
 function RenameBox({ name, isDir, onDone }: { name: string; isDir: boolean; onDone(name: string): void }) {
@@ -2614,6 +2925,17 @@ function Preview({ entry, inArchive, count, total, onOpen, onQuickLook, onExtrac
   /** The file shown: the entry itself, or (inside an archive) its extracted temporary copy once ready. */
   const [real, setReal] = useState<string | null>(null)
   const kind = entry ? kindOf(entry) : 'other'
+  /** Photos and videos: size in pixels, length, and a photo's camera details. */
+  const [media, setMedia] = useState<{ w?: number; h?: number; duration?: number; photo?: PhotoInfo | null }>({})
+  useEffect(() => {
+    setMedia({})
+    if (!real || kind !== 'image' || !/\.(jpe?g|jfif)$/i.test(real)) return
+    let live = true
+    void window.facet.vexa.readBytes(real, 256 * 1024).then((b) => live && b && setMedia((m) => ({ ...m, photo: readExif(b) })))
+    return () => {
+      live = false
+    }
+  }, [real, kind])
 
   useEffect(() => {
     setText(null)
@@ -2658,14 +2980,42 @@ function Preview({ entry, inArchive, count, total, onOpen, onQuickLook, onExtrac
 
   const Icon = KIND_ICON[kind]
   let body: React.ReactNode
-  if (kind === 'image' && real) body = <img className="preview-image" src={mediaUrl('file', real)} alt={entry.name} />
-  else if (kind === 'video' && real) body = <video className="preview-video" src={mediaUrl('file', real)} controls preload="metadata" />
-  else if (kind === 'audio' && real) body = <audio className="preview-audio" src={mediaUrl('file', real)} controls preload="metadata" />
+  if (kind === 'image' && real)
+    body = <img className="preview-image" src={mediaUrl('file', real)} alt={entry.name} onLoad={(e) => {
+          const { naturalWidth: w, naturalHeight: h } = e.currentTarget
+          setMedia((m) => ({ ...m, w, h }))
+        }} />
+  else if (kind === 'video' && real)
+    body = (
+      <video
+        className="preview-video"
+        src={mediaUrl('file', real)}
+        controls
+        preload="metadata"
+        onLoadedMetadata={(e) => {
+          const { videoWidth, videoHeight, duration } = e.currentTarget
+          setMedia((m) => ({ ...m, w: videoWidth || undefined, h: videoHeight || undefined, duration }))
+        }}
+      />
+    )
+  else if (kind === 'audio' && real) body = <audio className="preview-audio" src={mediaUrl('file', real)} controls preload="metadata" onLoadedMetadata={(e) => {
+          const { duration } = e.currentTarget
+          setMedia((m) => ({ ...m, duration }))
+        }} />
   // Chromium's viewer without its toolbar and page list: just the pages, scrollable.
   else if (kind === 'pdf' && real) body = <iframe className="preview-pdf" src={`${mediaUrl('file', real)}#toolbar=0&navpanes=0`} title={entry.name} />
 
   else if (real && isOffice(entry)) body = <OfficeView path={real} compact />
   else if (real && isFont(entry)) body = <FontView path={real} compact />
+  else if (real && kind === 'archive') body = <ArchiveTree path={real} archiveSize={entry.size} compact />
+  else if (real && isModel(entry.name))
+    body = (
+      <Suspense fallback={<Icon size={72} color={KIND_COLOR[kind]} strokeWidth={1.2} className="preview-icon" />}>
+        <ModelView path={real} />
+      </Suspense>
+    )
+  else if (text && looksBinary(text.text) && real) body = <HexView path={real} compact />
+  else if (real && !text && !entry.isDir && kind === 'other') body = <HexView path={real} compact />
   else if (text) body = <pre className="preview-text">{text.text}{text.truncated ? '\n…' : ''}</pre>
   else body = <Icon size={72} color={KIND_COLOR[kind]} strokeWidth={1.2} className="preview-icon" />
 
@@ -2673,6 +3023,12 @@ function Preview({ entry, inArchive, count, total, onOpen, onQuickLook, onExtrac
     ['Type', typeLabel(entry)],
     ...(entry.isDir ? [] : ([['Size', formatSize(entry.size)]] as [string, string][])),
     ...(entry.isDir && folder ? ([['Contents', `${folder.items.toLocaleString()} items · ${formatSize(folder.size)}`]] as [string, string][]) : []),
+    ...(media.photo?.taken ? ([['Taken', media.photo.taken]] as [string, string][]) : []),
+    ...(media.w && media.h ? ([['Dimensions', `${media.w.toLocaleString()} × ${media.h.toLocaleString()}${media.w * media.h > 1_000_000 ? ` (${((media.w * media.h) / 1_000_000).toFixed(1)} MP)` : ''}`]] as [string, string][]) : []),
+    ...(media.duration && isFinite(media.duration) ? ([['Length', formatTime(media.duration)]] as [string, string][]) : []),
+    ...(media.photo?.camera ? ([['Camera', media.photo.camera]] as [string, string][]) : []),
+    ...(media.photo?.lens ? ([['Lens', media.photo.lens]] as [string, string][]) : []),
+    ...(media.photo?.exposure ? ([['Exposure', media.photo.exposure]] as [string, string][]) : []),
     ['Modified', entry.modified ? dateFmt.format(entry.modified) : '—'],
     ['Created', entry.created ? dateFmt.format(entry.created) : '—'],
     ...(stat?.accessed ? ([['Opened', dateFmt.format(stat.accessed)]] as [string, string][]) : [])
@@ -2692,6 +3048,23 @@ function Preview({ entry, inArchive, count, total, onOpen, onQuickLook, onExtrac
             <dd>{v}</dd>
           </div>
         ))}
+        {media.photo?.gps && (
+          <div>
+            <dt>Place</dt>
+            <dd>
+              <button
+                className="link-btn"
+                title="Opens OpenStreetMap in Auralis"
+                onClick={() => {
+                  const { lat, lon } = media.photo!.gps!
+                  window.facet.openApp('browser', [`https://www.openstreetmap.org/?mlat=${lat.toFixed(6)}&mlon=${lon.toFixed(6)}#map=15/${lat.toFixed(5)}/${lon.toFixed(5)}`])
+                }}
+              >
+                {media.photo.gps.lat.toFixed(4)}, {media.photo.gps.lon.toFixed(4)} · Show on map
+              </button>
+            </dd>
+          </div>
+        )}
       </dl>
       <div className="preview-actions">
         <button className="btn primary" onClick={() => onOpen(entry)}>
@@ -2722,6 +3095,7 @@ type MenuActions = Record<
   | 'open'
   | 'openNewTab'
   | 'openOtherPane'
+  | 'changeIcon'
   | 'copyOther'
   | 'moveOther'
   | 'openPlayer'
@@ -2734,6 +3108,8 @@ type MenuActions = Record<
   | 'undo'
   | 'usage'
   | 'duplicates'
+  | 'compare'
+  | 'terminal'
   | 'cut'
   | 'copy'
   | 'paste'
@@ -2764,6 +3140,8 @@ interface ContextMenuProps {
   undoLabel?: string
   /** Colour tags for the selection, and starring a folder (in the sidebar). */
   tagging?: { current?: TagId; set(t: TagId | null): void; star?: { on: boolean; toggle(): void } }
+  /** Folders only: their colour. */
+  coloring?: { current?: string; set(color: string | null): void }
   count: number
   canPaste: boolean
   /** The archive the folder is in, if any. */
@@ -2784,7 +3162,7 @@ interface ContextMenuProps {
   actions: MenuActions
 }
 
-function ContextMenu({ menu, count, canPaste, archive, editable, hasArchives, searching, tabs, split, hasFiles, undoLabel, tagging, onClose, actions }: ContextMenuProps) {
+function ContextMenu({ menu, count, canPaste, archive, editable, hasArchives, searching, tabs, split, hasFiles, undoLabel, tagging, coloring, onClose, actions }: ContextMenuProps) {
   const t = menu.target
   const archiveName = archive?.split(/[\\/]/).pop() ?? ''
   const stem = (name: string): string => name.replace(/\.(tar\.\w+|[^.]+)$/i, '')
@@ -2898,8 +3276,18 @@ function ContextMenu({ menu, count, canPaste, archive, editable, hasArchives, se
             null
           ]
         : []),
-      ...(t.isDir && count === 1 && !searching ? [{ label: 'Show what takes space', icon: LayoutDashboard, run: actions.usage }, { label: 'Find duplicates', icon: DupIcon, run: actions.duplicates }, null] : []),
+      ...(t.isDir && count === 1 && !searching ? [{ label: 'Show what takes space', icon: LayoutDashboard, run: actions.usage }, { label: 'Find duplicates', icon: DupIcon, run: actions.duplicates }, { label: 'Compare with…', icon: Columns2, run: actions.compare }, { label: 'Open in Terminal', icon: SquareTerminal, run: actions.terminal }, null] : []),
       { label: 'Create shortcut', icon: Forward, run: actions.shortcut },
+      ...(coloring
+        ? [
+            {
+              label: 'Folder colour',
+              icon: Palette,
+              sub: [...FOLDER_COLORS.map((c) => ({ label: c.color === coloring.current ? `${c.name} ✓` : c.name, icon: tagDot(c.color), run: () => coloring.set(c.color) })), null, { label: 'No colour', icon: X, run: () => coloring.set(null) }]
+            }
+          ]
+        : []),
+      ...(count === 1 && !archive && (t.isDir || t.ext === 'lnk') ? [{ label: 'Change icon…', icon: Shapes, run: actions.changeIcon }] : []),
       { label: 'Copy path', icon: Link, run: actions.copyPath, keys: 'Ctrl Shift C' },
       null,
       { label: 'Properties', icon: Info, run: actions.properties, keys: 'Alt Enter' }
@@ -2919,7 +3307,7 @@ function ContextMenu({ menu, count, canPaste, archive, editable, hasArchives, se
       ...(canPaste ? [{ label: 'Paste', icon: ClipboardPaste, run: actions.paste, keys: 'Ctrl V' }] : []),
       ...(undoLabel && !archive ? [{ label: `Undo ${undoLabel.charAt(0).toLowerCase()}${undoLabel.slice(1)}`, icon: Undo2, run: actions.undo, keys: 'Ctrl Z' }] : []),
       { label: 'Copy folder path', icon: Link, run: actions.copyPath },
-      ...(!archive ? [null, { label: 'Show what takes space', icon: LayoutDashboard, run: actions.usage }, { label: 'Find duplicates', icon: DupIcon, run: actions.duplicates }] : []),
+      ...(!archive ? [null, { label: 'Show what takes space', icon: LayoutDashboard, run: actions.usage }, { label: 'Find duplicates', icon: DupIcon, run: actions.duplicates }, { label: split ? 'Compare with the other pane' : 'Compare with…', icon: Columns2, run: actions.compare }, { label: 'Open in Terminal', icon: SquareTerminal, run: actions.terminal }] : []),
       null,
       { label: 'Refresh', icon: RotateCw, run: actions.refresh, keys: 'F5' },
       { label: 'Properties', icon: Info, run: actions.properties }
@@ -3062,7 +3450,9 @@ function TabRow(props: {
   )
 }
 
-function Sidebar({ places, path, onGo, onMenu }: { places: Place[]; path: string | null; onGo(p: string): void; onMenu(x: number, y: number, path: string, place: Place | null): void }) {
+function Sidebar({ places, path, onGo, onSearch, onMenu }: { places: Place[]; path: string | null; onGo(p: string): void; onSearch(s: SavedSearch): void; onMenu(x: number, y: number, path: string, place: Place | null): void }) {
+  useSavedVersion()
+  const searches = savedSearches()
   const drives = places.filter((p) => p.kind === 'drive')
   const folders = places.filter((p) => p.kind !== 'drive')
   const [hint, setHint] = useState<{ x: number; y: number; text: string } | null>(null)
@@ -3082,7 +3472,7 @@ function Sidebar({ places, path, onGo, onMenu }: { places: Place[]; path: string
         const el = (e.target as HTMLElement).closest<HTMLElement>('.place')
         if (!el) return
         e.preventDefault()
-        const p = el.dataset.drop ?? (el.dataset.menu === 'network' ? NETWORK : THIS_PC)
+        const p = el.dataset.drop ?? (el.dataset.menu?.startsWith('search:') ? el.dataset.menu : el.dataset.menu === 'network' ? NETWORK : THIS_PC)
         onMenu(e.clientX, e.clientY, p, places.find((x) => x.path === p) ?? null)
       }}
       // Drop onto a place or drive: moved on the same drive, copied onto another (Ctrl copies, Shift moves, Alt links).
@@ -3143,6 +3533,13 @@ function Sidebar({ places, path, onGo, onMenu }: { places: Place[]; path: string
           </button>
         )
       })}
+      {searches.length > 0 && <div className="sidebar-divider" />}
+      {searches.map((x) => (
+        <button key={x.id} className="place" data-menu={`search:${x.id}`} onClick={() => onSearch(x)} title={`Search “${x.query}”${x.content ? ' inside files' : ''} in ${x.root}`}>
+          {x.content ? <FileSearch size={16} /> : <Search size={16} />}
+          <span className="place-name">{x.name}</span>
+        </button>
+      ))}
       <div className="sidebar-divider" />
       <button className={`place${path === THIS_PC ? ' active' : ''}`} data-menu="pc" onClick={() => onGo(THIS_PC)}>
         <Monitor size={16} />
@@ -3174,6 +3571,11 @@ function Sidebar({ places, path, onGo, onMenu }: { places: Place[]; path: string
 function useForwardedKeys(): void {
   // Esc / Alt+Left pressed inside the PDF viewer's frame come back from the main process.
   useEffect(() => window.facet.onForwardedKey((k) => window.dispatchEvent(new KeyboardEvent('keydown', { ...k, bubbles: true, cancelable: true }))), [])
+  // Windows takes half a minute to find computers: start early, so Network is ready when it's opened.
+  useEffect(() => {
+    const t = setTimeout(() => void window.facet.network.info(true).catch(() => undefined), 4000)
+    return () => clearTimeout(t)
+  }, [])
 }
 
 function ZyveraWindow() {
@@ -3197,6 +3599,8 @@ function VexaWindow() {
   const [placeProps, setPlaceProps] = useState<string | null>(null)
   const [emptyBin, setEmptyBin] = useState(false)
   const [toolReqs, setToolReqs] = useState<Record<string, { kind: 'usage' | 'dups'; root: string; n: number }>>({})
+  const [searchReqs, setSearchReqs] = useState<Record<string, { search: SavedSearch; n: number }>>({})
+  const runSearch = (search: SavedSearch): void => setSearchReqs((r) => ({ ...r, [activeId]: { search, n: (r[activeId]?.n ?? 0) + 1 } }))
   const askTool = (kind: 'usage' | 'dups', root: string): void => setToolReqs((r) => ({ ...r, [activeId]: { kind, root, n: (r[activeId]?.n ?? 0) + 1 } }))
   useForwardedKeys()
 
@@ -3322,6 +3726,16 @@ function VexaWindow() {
 
   /** The sidebar's right-click menu: open it here or elsewhere, copy its path, Format (drives), Properties. */
   const placeEntries = (p: string, place: Place | null): MenuEntry[] => {
+    if (p.startsWith('search:')) {
+      const s = savedSearches().find((x) => x.id === p.slice(7))
+      if (!s) return []
+      return [
+        { label: 'Search again', icon: Search, run: () => runSearch(s) },
+        { label: 'Open the folder', icon: FolderOpen, run: () => goTo(activeId, s.root) },
+        null,
+        { label: 'Remove from sidebar', icon: X, run: () => removeSearch(s.id) }
+      ]
+    }
     const real = p !== THIS_PC && p !== NETWORK && p !== RECYCLE && !isTagPath(p)
     const drive = place?.kind === 'drive'
     const systemDrive = places.find((x) => x.kind === 'home')?.path.slice(0, 2).toUpperCase() ?? 'C:'
@@ -3353,7 +3767,7 @@ function VexaWindow() {
       <TextFieldMenus />
         <ClashHost />
       <main className={`content files${split ? ' files-split' : ''}`}>
-        <Sidebar places={places} path={activePath} onGo={(p) => goTo(activeId, p)} onMenu={(x, y, path, place) => setPlaceMenu({ x, y, path, place })} />
+        <Sidebar places={places} path={activePath} onGo={(p) => goTo(activeId, p)} onSearch={runSearch} onMenu={(x, y, path, place) => setPlaceMenu({ x, y, path, place })} />
         {placeMenu && (
           <Menu
             x={placeMenu.x}
@@ -3420,6 +3834,7 @@ function VexaWindow() {
                     other={t.id === data.active ? otherInfo : null}
                     nav={navs[t.id] ?? null}
                     toolRequest={toolReqs[t.id] ?? null}
+                    searchRequest={searchReqs[t.id] ?? null}
                     reload={reloads[t.id] ?? 0}
                     showJobs={t.id === data.active && side === (split ? 1 : 0)}
                     clipboard={clipboard}

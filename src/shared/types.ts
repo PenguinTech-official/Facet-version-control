@@ -107,7 +107,7 @@ export interface Settings {
 
   // ----- Files -----
   filesShowHidden: boolean
-  filesView: 'list' | 'grid'
+  filesView: 'list' | 'grid' | 'gallery'
 
   // ----- Editor -----
   editorFontSize: number

@@ -215,7 +215,20 @@ async function explorerShortcuts(): Promise<NetPlace[]> {
 // ---------- computers Windows finds ----------
 
 let found: NetPlace[] = []
+let foundLoaded = false
 let discovering: Promise<void> | null = null
+/** What Windows found last time (it takes half a minute): shown at once, then brought up to date. */
+const foundFile = (): string => join(app.getPath('userData'), 'network-found.json')
+async function loadFound(): Promise<void> {
+  if (foundLoaded) return
+  foundLoaded = true
+  try {
+    const v = JSON.parse(await readFile(foundFile(), 'utf8')) as NetPlace[]
+    if (Array.isArray(v) && !found.length) found = v.filter((p) => typeof p?.path === 'string' && /^\\\\[^\\]+$/.test(p.path)).map((p) => ({ name: String(p.name), path: p.path, source: 'found' as const }))
+  } catch {
+    /* none yet */
+  }
+}
 let discoveredAt = 0
 /** Finding computers again after this long (Windows' discovery takes up to half a minute). */
 const REDISCOVER_MS = 5 * 60 * 1000
@@ -233,11 +246,13 @@ function discover(sender: WebContents): void {
       .map((path) => ({ name: path.slice(2).toUpperCase(), path, source: 'found' as const }))
     discoveredAt = Date.now()
     discovering = null
+    await writeFile(foundFile(), JSON.stringify(found)).catch(() => undefined)
     if (!sender.isDestroyed()) sender.send(NET_IPC.changed, await info(false))
   })
 }
 
 async function info(search: boolean, sender?: WebContents): Promise<NetworkInfo> {
+  await loadFound()
   if (search && sender) discover(sender)
   // From the cache when there is one; a fresh answer is sent with onChanged once it comes.
   const stale = !!driveCache && Date.now() - driveCache.at > 30_000

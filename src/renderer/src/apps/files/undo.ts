@@ -42,6 +42,9 @@ export async function undoLast(): Promise<{ label: string; result: OpResult } | 
   return { label: step.label, result: await step.undo() }
 }
 
+/** What can be undone, newest first. */
+export const undoHistory = (): string[] => steps.map((x) => x.label).reverse()
+
 export function onUndoChange(l: () => void): () => void {
   listeners.add(l)
   return () => listeners.delete(l)

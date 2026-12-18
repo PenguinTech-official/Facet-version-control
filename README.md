@@ -233,6 +233,31 @@ Web links in a PDF open in Auralis.
 - **Right-click menus** on the sidebar (open in a new tab or window, Properties, Empty Recycle Bin…) and in every text
   field, the address bar included (**Paste and go**).
 
+## Vexa: finding, comparing, looks
+
+- **Home** shows the files you opened lately (Windows' Recent list) and the folders you open most; fold it away with
+  its title. Right-click a card to open its folder or drop it from the list.
+- **Saved searches**: search a folder, then the bookmark button in the search box puts the search in the sidebar.
+  Click it to run it again (same folder, words, "inside files" and Refine choices); right-click to remove it.
+- **Several items selected**: a row under the toolbar to Tag, Zip, Move to… or Copy to… (folders you use often, your
+  places, or one you pick). The undo button's arrow lists the last steps; pick one to undo back to it.
+- **Click to rename**: click the name of a selected item, wait a moment, and it turns into a box, as in Explorer.
+- **Change icon…** (right-click a folder or shortcut): Windows' own icon sets, or any .ico, .exe or .dll. "Use
+  default" puts the original back. Shortcuts show their target's icon, with the shortcut arrow.
+- **Previews** in the side pane and Quick Look: archives as a folder tree (files, folders, unpacked size), any other
+  file as hex, 3D models with **Keep in place** (an animation plays without walking out of view). Photos show their
+  size, camera, lens, exposure, date taken and a link to the place on a map (OpenStreetMap, opened only when you
+  click it); videos and music show their length.
+- **Compare with…** (folder or empty-space menu; with two panes, compares them): both folders side by side, matched
+  by name through every subfolder, marked newer, only here, different or the same. Copy ticked items either way, or
+  **Mirror** one side onto the other (what's only on the other side goes to the Recycle Bin, after you confirm).
+- **Git**: in a folder that's in a repository (and with git installed), changed files are coloured and a Git column
+  says Modified, Added, Untracked… with the branch at its top. **Open in Terminal** opens Windows Terminal (or
+  PowerShell) in the folder.
+- **Folder colour** (right-click one or more folders) tints their icons. **Gallery** (third view button) shows big
+  pictures without names; folders and other files keep theirs.
+- **Network** remembers the computers it found, so it opens at once and keeps looking in the background.
+
 ## Zyvera, Lumora, Docura
 
 The archive manager, image viewer and PDF viewer as apps of their own (Start menu, taskbar, "Open with"). They're the

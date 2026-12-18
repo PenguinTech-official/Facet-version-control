@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Bone, Pause, Play, RotateCcw } from 'lucide-react'
+import { Bone, Crosshair, Pause, Play, RotateCcw } from 'lucide-react'
 import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
@@ -132,7 +132,8 @@ export default function ModelView({ path }: { path: string }) {
   const [playing, setPlaying] = useState(true)
   const [bones, setBones] = useState<{ has: boolean; mesh: boolean }>({ has: false, mesh: true })
   const [showBones, setShowBones] = useState(false)
-  const api = useRef<{ play(i: number): void; pause(p: boolean): void; bones(on: boolean): void; reset(): void } | null>(null)
+  const [inPlace, setInPlace] = useState(false)
+  const api = useRef<{ play(i: number): void; pause(p: boolean): void; bones(on: boolean): void; reset(): void; inPlace(on: boolean): void } | null>(null)
 
   useEffect(() => {
     const el = host.current
@@ -156,6 +157,20 @@ export default function ModelView({ path }: { path: string }) {
     let model: THREE.Object3D | null = null
     let loaded: Loaded | null = null
     let home = { pos: new THREE.Vector3(), target: new THREE.Vector3() }
+    /** "In place": the part that carries the motion (the hips, or the moving node) keeps its start spot across the floor. */
+    let pin: { node: THREE.Object3D; x: number; z: number } | null = null
+    let inPlace = false
+    const motionRoot = (root: THREE.Object3D, clip?: THREE.AnimationClip): THREE.Object3D | null => {
+      let bone: THREE.Object3D | null = null
+      root.traverse((o) => {
+        if (!bone && (o as THREE.Bone).isBone && !(o.parent as THREE.Bone | null)?.isBone) bone = o
+      })
+      if (bone) return bone
+      const track = clip?.tracks.find((t) => t.name.endsWith('.position'))
+      if (!track) return null
+      const name = track.name.slice(0, -'.position'.length)
+      return root.getObjectByName(name) ?? (root.uuid === name ? root : null)
+    }
 
     const resize = (): void => {
       const w = el.clientWidth
@@ -170,6 +185,10 @@ export default function ModelView({ path }: { path: string }) {
 
     renderer.setAnimationLoop(() => {
       mixer?.update(clock.getDelta())
+      if (inPlace && pin) {
+        pin.node.position.x = pin.x
+        pin.node.position.z = pin.z
+      }
       controls.update()
       renderer.render(scene, camera)
     })
@@ -202,6 +221,8 @@ export default function ModelView({ path }: { path: string }) {
         setBones({ has: boneCount > 0, mesh: meshes > 0 })
         setShowBones(meshes === 0 && boneCount > 0)
         if (l.clips.length) {
+          const node = motionRoot(model, l.clips[0])
+          if (node) pin = { node, x: node.position.x, z: node.position.z }
           mixer = new THREE.AnimationMixer(model)
           mixer.clipAction(l.clips[0]).play()
           // Frame the whole motion: a few moments of the clip, not just the first pose.
@@ -241,6 +262,17 @@ export default function ModelView({ path }: { path: string }) {
       },
       bones: (on) => {
         if (helper) helper.visible = on
+      },
+      inPlace: (on) => {
+        inPlace = on
+        if (!on || !pin || !model) return
+        // Look at where the model now stays.
+        pin.node.position.x = pin.x
+        pin.node.position.z = pin.z
+        const c = boundsOf(model).getCenter(new THREE.Vector3())
+        camera.position.add(c.clone().sub(controls.target))
+        controls.target.copy(c)
+        home = { pos: camera.position.clone(), target: c.clone() }
       },
       reset: () => {
         camera.position.copy(home.pos)
@@ -288,6 +320,18 @@ export default function ModelView({ path }: { path: string }) {
               >
                 {playing ? <Pause size={14} /> : <Play size={14} />}
               </button>
+              <button
+                className={`tool-btn${inPlace ? ' active' : ''}`}
+                onClick={() => {
+                  api.current?.inPlace(!inPlace)
+                  setInPlace(!inPlace)
+                }}
+                aria-label="Keep in place"
+                aria-pressed={inPlace}
+                title="Keep in place: the animation plays without walking away"
+              >
+                <Crosshair size={14} />
+              </button>
               {clips.length > 1 && (
                 <select
                   value={clip}
@@ -309,7 +353,7 @@ export default function ModelView({ path }: { path: string }) {
           )}
           {bones.has && bones.mesh && (
             <button
-              className={`tool-btn${showBones ? ' on' : ''}`}
+              className={`tool-btn${showBones ? ' active' : ''}`}
               onClick={() => {
                 api.current?.bones(!showBones)
                 setShowBones(!showBones)

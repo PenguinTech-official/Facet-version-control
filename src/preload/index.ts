@@ -1,7 +1,7 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import { IPC, type AppId, type LaunchInfo, type Settings, type WindowControl } from '@shared/types'
 import { FS_IPC, type FileEntry, type FileStat, type ListResult, type OpResult, type Place, type Properties, type ShellDialog } from '@shared/fs'
-import { VEXA_IPC, type Clash, type ClashChoice, type DuplicateResult, type HashAlgorithm, type RecycledItem, type UsageNode, type UsageProgress } from '@shared/vexa'
+import { VEXA_IPC, type CompareResult, type GitStatus, type Clash, type ClashChoice, type DuplicateResult, type HashAlgorithm, type RecycledItem, type UsageNode, type UsageProgress } from '@shared/vexa'
 import { ARCHIVE_IPC, type ArchiveProgress, type CreateOptions } from '@shared/archive'
 import { SEARCH_IPC, type SearchEvent, type SearchRequest } from '@shared/search'
 import { OFFICE_IPC, type ContentEvent, type ContentRequest, type OfficePreview } from '@shared/office'
@@ -225,7 +225,22 @@ const api = {
     },
     folderSizes: (paths: string[]): Promise<Record<string, number | null>> => ipcRenderer.invoke(VEXA_IPC.folderSizes, paths),
     checksum: (path: string, algo: HashAlgorithm): Promise<string | null> => ipcRenderer.invoke(VEXA_IPC.checksum, path, algo),
-    icons: (items: { path: string; isDir: boolean }[]): Promise<Record<string, string | null>> => ipcRenderer.invoke(VEXA_IPC.icons, items)
+    icons: (items: { path: string; isDir: boolean }[]): Promise<Record<string, string | null>> => ipcRenderer.invoke(VEXA_IPC.icons, items),
+    /** A folder's or shortcut's own icon ("C:\x.dll,3", "" for the usual one); kind null: can't be changed. */
+    iconInfo: (path: string): Promise<{ kind: 'folder' | 'shortcut' | null; current: string }> => ipcRenderer.invoke(VEXA_IPC.iconInfo, path),
+    iconsInFile: (file: string): Promise<(string | null)[]> => ipcRenderer.invoke(VEXA_IPC.iconsInFile, file),
+    /** "file,index", or null to go back to the usual icon. */
+    setIcon: (path: string, location: string | null): Promise<OpResult> => ipcRenderer.invoke(VEXA_IPC.setIcon, path, location),
+    /** The first bytes of a file (for the byte view of files with no other preview). */
+    readBytes: (path: string, max?: number): Promise<Uint8Array | null> => ipcRenderer.invoke(VEXA_IPC.readBytes, path, max),
+    /** Files opened lately, newest first (Windows' Recent list). */
+    recentFiles: (max?: number): Promise<{ path: string; name: string; when: number }[]> => ipcRenderer.invoke(VEXA_IPC.recentFiles, max),
+    /** Everything in two folders, matched by path, with which side is newer. */
+    compare: (left: string, right: string): Promise<CompareResult> => ipcRenderer.invoke(VEXA_IPC.compare, left, right),
+    /** Git state of a folder, or null when it isn't in a repository (or git isn't installed). */
+    git: (dir: string): Promise<GitStatus | null> => ipcRenderer.invoke(VEXA_IPC.git, dir),
+    /** Opens a terminal window in a folder. */
+    terminal: (dir: string): Promise<OpResult> => ipcRenderer.invoke(VEXA_IPC.terminal, dir)
   },
   network: {
     /** search: also ask Windows for computers on the network (slow: the answer comes later in onChanged). */
