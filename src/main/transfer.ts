@@ -3,6 +3,7 @@ import { constants, existsSync } from 'node:fs'
 import { copyFile, lstat, mkdir, open, readdir, readlink, rename, rm, symlink, utimes } from 'node:fs/promises'
 import { basename, dirname, join, resolve } from 'node:path'
 import type { OpResult } from '@shared/fs'
+import type { ClashChoice } from '@shared/vexa'
 import { JobCancelled, runJob, startJob, type Job } from './jobs'
 import { uniqueName } from './paths'
 
@@ -26,6 +27,8 @@ interface FileStep {
   atime: Date
   mtime: Date
   link?: boolean
+  /** Replaces a file that's there (the user chose Replace, or a merged folder's file). */
+  replace?: boolean
 }
 
 interface Plan {
@@ -37,14 +40,15 @@ interface Plan {
 const fail = (err: unknown): OpResult => ({ ok: false, error: err instanceof Error ? err.message.replace(/^\w+: /, '') : String(err) })
 
 /** Lists everything under src to copy to target (folders first, in order). */
-async function planCopy(src: string, target: string, plan: Plan, job: Job): Promise<void> {
+async function planCopy(src: string, target: string, plan: Plan, job: Job, replace = false): Promise<void> {
   const s = await lstat(src)
   if (s.isSymbolicLink()) {
+    if (replace) await rm(target, { force: true }).catch(() => undefined)
     plan.files.push({ from: src, to: target, size: 0, atime: s.atime, mtime: s.mtime, link: true })
     return
   }
   if (!s.isDirectory()) {
-    plan.files.push({ from: src, to: target, size: s.size, atime: s.atime, mtime: s.mtime })
+    plan.files.push({ from: src, to: target, size: s.size, atime: s.atime, mtime: s.mtime, replace })
     plan.bytes += s.size
     return
   }
@@ -53,7 +57,7 @@ async function planCopy(src: string, target: string, plan: Plan, job: Job): Prom
   // Show that something's happening while a big folder is counted.
   job.progress({ itemsTotal: plan.files.length, total: plan.bytes, current: basename(src) })
   await job.checkpoint()
-  for (const name of list) await planCopy(join(src, name), join(target, name), plan, job)
+  for (const name of list) await planCopy(join(src, name), join(target, name), plan, job, replace)
 }
 
 async function copyOne(f: FileStep, job: Job): Promise<void> {
@@ -62,13 +66,13 @@ async function copyOne(f: FileStep, job: Job): Promise<void> {
   if (f.link) {
     await symlink(await readlink(f.from), f.to)
   } else if (f.size < SMALL) {
-    await copyFile(f.from, f.to, constants.COPYFILE_EXCL)
+    await copyFile(f.from, f.to, f.replace ? 0 : constants.COPYFILE_EXCL)
     job.add(f.size, name)
   } else {
     const src = await open(f.from, 'r')
     let dst
     try {
-      dst = await open(f.to, 'wx')
+      dst = await open(f.to, f.replace ? 'w' : 'wx')
       const out = dst
       // Reads the next piece while the last one is written (as fast as Windows' own copy, and it can stop).
       const bufs = [Buffer.allocUnsafe(CHUNK), Buffer.allocUnsafe(CHUNK)]
@@ -133,10 +137,15 @@ async function runPlan(plan: Plan, job: Job): Promise<void> {
 const items = (n: number): string => (n === 1 ? '1 item' : `${n.toLocaleString()} items`)
 const folderName = (p: string): string => basename(p) || p
 
-/** Copies or moves items into destDir (new names for clashes, like "name (2).ext"), as a job with progress. */
-export async function copyOrMove(sender: WebContents, sources: string[], destDir: string, move: boolean): Promise<OpResult> {
+/**
+ * Copies or moves items into destDir, as a job with progress. A name that's taken gets the user's choice (by source
+ * path): replace (a folder onto a folder merges, replacing the files in it), skip, or keep both ("name (2).ext",
+ * also the default). The result's pairs say where each item went (for undo).
+ */
+export async function copyOrMove(sender: WebContents, sources: string[], destDir: string, move: boolean, choices: Record<string, ClashChoice> = {}): Promise<OpResult> {
   const job = startJob(sender, move ? 'move' : 'copy', `${move ? 'Moving' : 'Copying'} ${items(sources.length)} to ${folderName(destDir)}`)
   try {
+    const pairs: [string, string][] = []
     const paths = await runJob(job, async () => {
       const done: string[] = []
       const plan: Plan = { dirs: [], files: [], bytes: 0 }
@@ -150,21 +159,37 @@ export async function copyOrMove(sender: WebContents, sources: string[], destDir
           throw new Error(`Can't put "${basename(src)}" inside itself.`)
         }
         if (move && dirname(from).toLowerCase() === dest.toLowerCase()) continue // already there
+        const there = join(destDir, basename(src))
+        const clash = !taken.has(basename(src).toLowerCase()) && existsSync(there)
+        const choice = clash ? (choices[src] ?? 'keep') : 'keep'
+        if (choice === 'skip') continue
+        let target: string
+        let replace = false
+        if (choice === 'replace') {
+          const [a, b] = await Promise.all([lstat(from), lstat(there)])
+          // A file can't replace a folder (or the other way): kept as both.
+          replace = a.isDirectory() === b.isDirectory()
+        }
         // A free name, also among the items of this job (two sources can have the same name).
-        const target = join(destDir, uniqueName(basename(src), (n) => taken.has(n.toLowerCase()) || existsSync(join(destDir, n))))
+        if (replace) target = there
+        else target = join(destDir, uniqueName(basename(src), (n) => taken.has(n.toLowerCase()) || existsSync(join(destDir, n))))
         taken.add(basename(target).toLowerCase())
-        if (move) {
+        const merge = replace && (await lstat(there)).isDirectory()
+        if (move && !merge) {
           try {
-            await rename(from, target) // same drive: instant
+            await rename(from, target) // same drive: instant (Windows replaces a file that's there)
             done.push(target)
+            pairs.push([from, target])
             continue
           } catch (err) {
             if ((err as NodeJS.ErrnoException).code !== 'EXDEV') throw err
             toDelete.push(from) // another drive: copy, then delete
           }
         }
-        await planCopy(from, target, plan, job)
+        if (move && merge) toDelete.push(from) // merged in by copying, then removed
+        await planCopy(from, target, plan, job, replace)
         done.push(target)
+        pairs.push([from, target])
       }
       job.progress({ total: plan.bytes, itemsTotal: plan.files.length })
       await runPlan(plan, job)
@@ -174,7 +199,7 @@ export async function copyOrMove(sender: WebContents, sources: string[], destDir
       }
       return done
     })
-    return { ok: true, paths }
+    return { ok: true, paths, pairs }
   } catch (err) {
     return fail(err)
   }

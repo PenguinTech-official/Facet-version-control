@@ -172,6 +172,10 @@ Press **Space** on a file for a large preview over the list; Space or Esc closes
 - **Word** documents (.docx, .odt) as a page with headings and lists, **Excel** workbooks as a grid with sheet tabs,
   **PowerPoint** slides one at a time. Text and layout only: pictures, charts and formatting are left out.
 - **Fonts** (.ttf, .otf, .woff, .woff2): the alphabet and a sample sentence at several sizes.
+- **Markdown** as a page (scripts removed, pictures from the file's own folder only; web links open in Auralis).
+- **3D models**: glTF/GLB, FBX, OBJ (with its .mtl), STL, PLY, Collada (.dae), 3MF, USDZ, 3DS and BVH. Drag to turn,
+  wheel to zoom, right-drag to pan. Animations play (pick one when there are several); files with bones and no mesh
+  (motion capture, BVH) show the skeleton moving, and a button shows the skeleton of a rigged model.
 - Images, video, music, PDFs, text and code as in the side preview, larger; folders show their size.
 - The side preview shows Office files and fonts too, with a **Quick Look** button.
 
@@ -201,6 +205,33 @@ Web links in a PDF open in Auralis.
   Arrow keys, Enter, → into submenus, ← and Esc back.
 - **Network** (in the sidebar): mapped drives with free space, computers on the network, saved locations.
   **Map network drive** and **Add network location**. Type `\\computer` in the address bar to see its shared folders.
+
+## Vexa: undo, clashes, Recycle Bin, space
+
+- **Ctrl Z** undoes the last file change in that window: rename, move, copy, new folder or file, shortcut, delete to
+  the Recycle Bin (up to 50 steps). Permanent deletes and replaced files can't be undone.
+- **Delete** sends to the Recycle Bin. **Shift Delete**, or Shift-click on any delete button, asks to delete for good.
+- **Name clashes** when copying or moving: one item at a time, both sides with preview, size and date (newer and
+  bigger marked): **Replace** (folders merge), **Keep both**, **Skip**, and "Do this for the others".
+- **Recycle Bin** in the sidebar: what was deleted, from where and when; restore, delete for good, empty. Drop files
+  on it to delete them.
+- **Show what takes space** (folder, drive or empty-space menu): a treemap of the folder; click to go in, right-click
+  to open or delete. **Find duplicates** compares contents, keeps one of each and recycles the rest.
+- **Folder sizes** in the list (palette: "Show folder sizes"), counted in the background.
+
+## Vexa: organising
+
+- **Batch rename**: select several items and press F2. Find and replace (or a pattern), case, numbers, date,
+  extension, with a preview that marks names that clash or aren't allowed. Undo puts all the names back.
+- **Colour tags**: right-click → Tag. Tags show as a dot by the name and in the sidebar, where a tag lists everything
+  that has it; drop files on a tag to tag them. They follow the files when Vexa moves or renames them.
+- **Add to sidebar** (right-click a folder) stars it at the top of the sidebar.
+- **Per-folder view**: list or grid and sort order are remembered for each folder.
+- **Type to select**: type the start of a name; the same letter again steps through the matches.
+- **Icons**: apps, shortcuts and folders with their own icon show Windows' icon.
+- **Checksums** in Properties (SHA-256, SHA-1, MD5), with a box to paste one and compare.
+- **Right-click menus** on the sidebar (open in a new tab or window, Properties, Empty Recycle Bin…) and in every text
+  field, the address bar included (**Paste and go**).
 
 ## Zyvera, Lumora, Docura
 
@@ -366,5 +397,5 @@ scripts             Icon rendering, installer script generator, VMP-signing hook
 ## Licenses
 
 Tor (tor.exe) is included under its BSD-style license, with OpenSSL, libevent and zlib (licenses in
-`resources	ordocs`). FFmpeg is included under the GPL v3 (see `build\license.txt`, shown by the installer). 7-Zip (7z-wasm) is LGPL 2.1
-with the unRAR restriction. Monaco, xterm.js, node-pty and marked are MIT; DOMPurify is MPL-2.0/Apache-2.0.
+`resources\tor\docs`). FFmpeg is included under the GPL v3 (see `build\license.txt`, shown by the installer). 7-Zip (7z-wasm) is LGPL 2.1
+with the unRAR restriction. Monaco, xterm.js, node-pty, marked and three.js are MIT; DOMPurify is MPL-2.0/Apache-2.0.

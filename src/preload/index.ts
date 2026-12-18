@@ -1,6 +1,7 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import { IPC, type AppId, type LaunchInfo, type Settings, type WindowControl } from '@shared/types'
 import { FS_IPC, type FileEntry, type FileStat, type ListResult, type OpResult, type Place, type Properties, type ShellDialog } from '@shared/fs'
+import { VEXA_IPC, type Clash, type ClashChoice, type DuplicateResult, type HashAlgorithm, type RecycledItem, type UsageNode, type UsageProgress } from '@shared/vexa'
 import { ARCHIVE_IPC, type ArchiveProgress, type CreateOptions } from '@shared/archive'
 import { SEARCH_IPC, type SearchEvent, type SearchRequest } from '@shared/search'
 import { OFFICE_IPC, type ContentEvent, type ContentRequest, type OfficePreview } from '@shared/office'
@@ -204,6 +205,28 @@ const api = {
   },
 
   /** Vexa's Network page (see shared/network.ts). */
+  /** Vexa's tools: clashes, undo, Recycle Bin, disk usage, duplicates, sizes, checksums, icons. */
+  vexa: {
+    clashes: (paths: string[], dest: string, move: boolean): Promise<Clash[]> => ipcRenderer.invoke(VEXA_IPC.clashes, paths, dest, move),
+    transfer: (paths: string[], dest: string, move: boolean, choices: Record<string, ClashChoice>): Promise<OpResult> => ipcRenderer.invoke(VEXA_IPC.transfer, paths, dest, move, choices),
+    moveBack: (pairs: [string, string][]): Promise<OpResult> => ipcRenderer.invoke(VEXA_IPC.moveBack, pairs),
+    recycleList: (): Promise<RecycledItem[]> => ipcRenderer.invoke(VEXA_IPC.recycleList),
+    recycleRestore: (ids: string[]): Promise<OpResult> => ipcRenderer.invoke(VEXA_IPC.recycleRestore, ids),
+    recycleRemove: (ids: string[]): Promise<OpResult> => ipcRenderer.invoke(VEXA_IPC.recycleRemove, ids),
+    recycleEmpty: (): Promise<OpResult> => ipcRenderer.invoke(VEXA_IPC.recycleEmpty),
+    untrash: (paths: string[]): Promise<OpResult> => ipcRenderer.invoke(VEXA_IPC.untrash, paths),
+    usage: (root: string): Promise<UsageNode | { error: string }> => ipcRenderer.invoke(VEXA_IPC.usage, root),
+    duplicates: (root: string): Promise<DuplicateResult | { error: string }> => ipcRenderer.invoke(VEXA_IPC.duplicates, root),
+    cancelScan: (): void => ipcRenderer.send(VEXA_IPC.cancelScan),
+    onScanProgress: (cb: (p: UsageProgress) => void): (() => void) => {
+      const h = (_e: unknown, p: UsageProgress): void => cb(p)
+      ipcRenderer.on(VEXA_IPC.scanProgress, h)
+      return () => ipcRenderer.removeListener(VEXA_IPC.scanProgress, h)
+    },
+    folderSizes: (paths: string[]): Promise<Record<string, number | null>> => ipcRenderer.invoke(VEXA_IPC.folderSizes, paths),
+    checksum: (path: string, algo: HashAlgorithm): Promise<string | null> => ipcRenderer.invoke(VEXA_IPC.checksum, path, algo),
+    icons: (items: { path: string; isDir: boolean }[]): Promise<Record<string, string | null>> => ipcRenderer.invoke(VEXA_IPC.icons, items)
+  },
   network: {
     /** search: also ask Windows for computers on the network (slow: the answer comes later in onChanged). */
     info: (search?: boolean): Promise<NetworkInfo> => ipcRenderer.invoke(NET_IPC.info, search),

@@ -92,8 +92,8 @@ export default function ImagesApp() {
             onClose={() => window.facet.windowControl('close')}
             // Lumora may be the default app for images: "default" would open it again, so offer Windows' list instead.
             onOpenDefault={(e) => window.facet.fs.openWith(e.path)}
-            onDelete={async (e) => {
-              const r = await window.facet.fs.trash([e.path])
+            onDelete={async (e, permanently) => {
+              const r = await (permanently ? window.facet.fs.deleteForever([e.path]) : window.facet.fs.trash([e.path]))
               if (!r.ok) return setNotice(r.error)
               setState((s) => {
                 if (!s) return s

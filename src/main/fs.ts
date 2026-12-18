@@ -15,6 +15,7 @@ import { OFFICE_IPC } from '@shared/office'
 import { copyOrMove as transfer, deleteItems, trashItems } from './transfer'
 import { createShortcuts, properties, resolveTyped, setAttributes } from './fileProps'
 import { openShellDialog } from './winshell'
+import { setupVexaTools } from './vexaTools'
 
 /** File operations for the Files app (and file pickers for the Player and Editor). */
 
@@ -230,6 +231,7 @@ export function setupFs(): void {
   setupJobs()
   setupArchives()
   setupNetwork()
+  setupVexaTools()
   ipcMain.handle(FS_IPC.list, (e, dir: unknown, details: unknown) => (isPath(dir) ? list(dir, e.sender, details === true) : { path: '', entries: [], error: 'Invalid path' }))
   // The given names in a folder, with sizes and dates (null for names that are gone): for live updates.
   ipcMain.handle(FS_IPC.entries, (_e, dir: unknown, names: unknown) =>

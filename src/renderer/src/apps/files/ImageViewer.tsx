@@ -40,8 +40,8 @@ interface Props {
   onIndex(i: number): void
   onClose(): void
   onOpenDefault(e: FileEntry): void
-  /** Moves the image to the Recycle Bin (not inside archives). */
-  onDelete?(e: FileEntry): void
+  /** Moves the image to the Recycle Bin (not inside archives); permanently = Shift was held and the user confirmed. */
+  onDelete?(e: FileEntry, permanently: boolean): void
   /** Inside Vexa: opens the image in Lumora, the image viewer app. */
   onPopOut?(e: FileEntry): void
   /** Lumora: the viewer is the whole window (no "back to the folder", Esc only leaves full screen). */
@@ -68,6 +68,9 @@ export function ImageViewer({ images, index, resolve, inArchive, onIndex, onClos
   const [view, setView] = useState<View>(FIT)
   const [playing, setPlaying] = useState(false)
   const [chrome, setChrome] = useState(true)
+  /** Shift+Delete / Shift-click: asks before deleting the image for good. */
+  const [askForever, setAskForever] = useState<FileEntry | null>(null)
+  const del = (e: FileEntry, shift: boolean): void => (shift ? setAskForever(e) : onDelete?.(e, false))
   const drag = useRef<{ x: number; y: number; vx: number; vy: number } | null>(null)
   /** Real paths already resolved (archives extract once). */
   const realCache = useRef(new Map<string, string>())
@@ -192,6 +195,11 @@ export function ImageViewer({ images, index, resolve, inArchive, onIndex, onClos
     const h = (e: KeyboardEvent): boolean => {
       const k = e.key
       const ctrl = e.ctrlKey || e.metaKey
+      // The "delete permanently?" question has the keys (Enter on its focused button, Esc cancels).
+      if (askForever) {
+        if (k === 'Escape') setAskForever(null)
+        return k === 'Escape'
+      }
       if (k === 'Escape') {
         if (document.fullscreenElement) void document.exitFullscreen()
         else if (!standalone) onClose()
@@ -207,7 +215,7 @@ export function ImageViewer({ images, index, resolve, inArchive, onIndex, onClos
       else if (k === '1') zoomTo(1)
       else if (k.toLowerCase() === 'r') setView((v) => ({ ...v, x: 0, y: 0, rotate: (v.rotate + (e.shiftKey ? 270 : 90)) % 360 }))
       else if (k.toLowerCase() === 'f' || k === 'F11') fullscreen()
-      else if (k === 'Delete' && onDelete && entry) onDelete(entry)
+      else if (k === 'Delete' && onDelete && entry) del(entry, e.shiftKey)
       else if (k === 'Enter' && entry) onOpenDefault(entry)
       else return false
       return true
@@ -308,9 +316,31 @@ export function ImageViewer({ images, index, resolve, inArchive, onIndex, onClos
           <SquareArrowOutUpRight size={16} />
         </button>
         {onDelete && (
-          <button className="icon-btn" onClick={() => onDelete(entry)} aria-label="Move to Recycle Bin (Delete)" title="Move to Recycle Bin (Delete)">
+          <button className="icon-btn" onClick={(ev) => del(entry, ev.shiftKey)} aria-label="Move to Recycle Bin (Delete)" title="Move to Recycle Bin (Delete) · Shift-click to delete permanently">
             <Trash2 size={16} />
           </button>
+        )}
+        {askForever && (
+          <div className="modal-backdrop" onClick={() => setAskForever(null)} onKeyDown={(ev) => ev.stopPropagation()}>
+            <div className="modal" role="alertdialog" aria-label="Delete permanently" onClick={(ev) => ev.stopPropagation()}>
+              <h3>Permanently delete “{askForever.name}”?</h3>
+              <p className="setting-hint">It skips the Recycle Bin and can't be restored.</p>
+              <div className="modal-actions">
+                <button className="btn" autoFocus onClick={() => setAskForever(null)}>
+                  Cancel
+                </button>
+                <button
+                  className="btn danger"
+                  onClick={() => {
+                    onDelete?.(askForever, true)
+                    setAskForever(null)
+                  }}
+                >
+                  Delete permanently
+                </button>
+              </div>
+            </div>
+          </div>
         )}
         {!standalone && (
           <button className="icon-btn" onClick={onClose} aria-label="Close (Esc)" title="Close (Esc)">

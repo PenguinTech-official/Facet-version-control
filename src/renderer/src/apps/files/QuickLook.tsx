@@ -1,9 +1,47 @@
-import { useEffect, useRef, useState } from 'react'
+import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react'
+import { marked } from 'marked'
+import DOMPurify from 'dompurify'
 import { ChevronLeft, ChevronRight, SquareArrowOutUpRight, X } from 'lucide-react'
 import { formatSize, type FileEntry } from '@shared/fs'
 import { OFFICE_EXTS, type OfficePreview } from '@shared/office'
 import { mediaUrl } from '@shared/media'
 import { KIND_COLOR, KIND_ICON, kindOf, typeLabel } from './fileTypes'
+import { isModel } from './modelExts'
+
+/** three.js loads only when a model is opened. */
+const ModelView = lazy(() => import('./ModelView'))
+
+const isMarkdown = (name: string): boolean => /\.(md|markdown|mdown|mkd)$/i.test(name)
+const dirOf = (p: string): string => p.replace(/[\\/][^\\/]*$/, '')
+
+/** A Markdown file as a page: sanitized (no scripts), local images from its folder, no remote images. */
+function MarkdownLook({ text, path }: { text: string; path: string }) {
+  const ref = useRef<HTMLDivElement>(null)
+  const html = useMemo(() => DOMPurify.sanitize(marked.parse(text, { async: false, gfm: true }) as string, { USE_PROFILES: { html: true } }), [text])
+  useEffect(() => {
+    for (const img of ref.current?.querySelectorAll('img') ?? []) {
+      const src = img.getAttribute('src') ?? ''
+      if (/^[a-z][a-z0-9+.-]*:|^\/\//i.test(src)) img.remove() // a preview shouldn't fetch from the web
+      else if (src) img.src = mediaUrl('file', dirOf(path) + '\\' + decodeURIComponent(src.split(/[?#]/)[0]).replace(/\//g, '\\'))
+    }
+  }, [html, path])
+  return (
+    <div
+      ref={ref}
+      className="md-preview ql-markdown"
+      // Sanitized by DOMPurify above.
+      dangerouslySetInnerHTML={{ __html: html }}
+      onClick={(e) => {
+        const a = (e.target as HTMLElement).closest('a')
+        if (!a) return
+        e.preventDefault()
+        const href = a.getAttribute('href') ?? ''
+        if (href.startsWith('#')) ref.current?.querySelector(`[id="${CSS.escape(decodeURIComponent(href.slice(1)))}"]`)?.scrollIntoView()
+        else if (/^https?:/i.test(href)) window.facet.openApp('browser', [href]) // opens in Auralis
+      }}
+    />
+  )
+}
 
 /**
  * Previews of Office files (a document, a sheet, slides) and fonts, used by Quick Look (Space) and, smaller, by the
@@ -245,6 +283,13 @@ export function QuickLook({ entries, index, resolve, onIndex, onClose, onOpen }:
   else if (kind === 'image') body = <img className="ql-image" src={mediaUrl('file', real)} alt={entry.name} />
   else if (kind === 'video') body = <video className="ql-media" src={mediaUrl('file', real)} controls autoPlay />
   else if (kind === 'audio') body = <audio className="ql-audio" src={mediaUrl('file', real)} controls autoPlay />
+  else if (isModel(entry.name))
+    body = (
+      <Suspense fallback={<div className="ql-loading">Opening…</div>}>
+        <ModelView path={real} />
+      </Suspense>
+    )
+  else if (text !== null && isMarkdown(entry.name)) body = <MarkdownLook text={text} path={real} />
   else if (kind === 'pdf') body = <iframe className="ql-pdf" src={`${mediaUrl('file', real)}#toolbar=0&navpanes=0`} title={entry.name} />
   else if (text !== null) body = <pre className="ql-text">{text}</pre>
   else body = <div className="ql-icon"><Icon size={96} color={KIND_COLOR[kind]} strokeWidth={1.1} /><p>No preview for this kind of file.</p></div>

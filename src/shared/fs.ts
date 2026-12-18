@@ -51,7 +51,7 @@ export interface FileStat {
 }
 
 /** needsPassword: an archive job failed for lack of (the right) password; unlock it and try again. */
-export type OpResult = { ok: true; paths?: string[]; note?: string } | { ok: false; error: string; needsPassword?: string }
+export type OpResult = { ok: true; paths?: string[]; note?: string; pairs?: [string, string][] } | { ok: false; error: string; needsPassword?: string }
 
 /** Everything the Properties dialog shows. */
 export interface Properties {

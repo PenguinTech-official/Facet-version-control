@@ -5,7 +5,7 @@ import { kindOf, type Kind } from './fileTypes'
 
 /** Vexa's Refine: narrow the folder (or the search results) by type, size and date. */
 
-export type TypeFilter = 'folders' | 'documents' | 'images' | 'videos' | 'music' | 'code' | 'archives' | 'fonts'
+export type TypeFilter = 'folders' | 'documents' | 'images' | 'videos' | 'music' | 'code' | 'archives' | 'fonts' | 'models'
 export type SizeFilter = 'any' | 'small' | 'medium' | 'large' | 'huge'
 export type DateFilter = 'any' | 'today' | 'week' | 'month' | 'year' | 'older'
 
@@ -25,7 +25,8 @@ const TYPES: { id: TypeFilter; label: string; kinds: Kind[] }[] = [
   { id: 'music', label: 'Music', kinds: ['audio'] },
   { id: 'code', label: 'Code', kinds: ['code'] },
   { id: 'archives', label: 'Archives', kinds: ['archive'] },
-  { id: 'fonts', label: 'Fonts', kinds: ['font'] }
+  { id: 'fonts', label: 'Fonts', kinds: ['font'] },
+  { id: 'models', label: '3D models', kinds: ['model'] }
 ]
 
 const MB = 1024 * 1024

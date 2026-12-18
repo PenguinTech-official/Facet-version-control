@@ -9,7 +9,8 @@ import { ChevronRight, type LucideIcon } from 'lucide-react'
 export interface MenuAction {
   label: string
   icon?: LucideIcon
-  run?: () => void
+  /** shift: the item was clicked with Shift held (Delete then asks to delete permanently). */
+  run?: (how: { shift: boolean }) => void
   keys?: string
   danger?: boolean
   disabled?: boolean
@@ -109,9 +110,9 @@ function Panel({ entries, x, y, parent, onClose, onBack, focusFirst, label }: Pa
     e.stopPropagation()
   }
 
-  const run = (a: { run?: () => void }): void => {
+  const run = (a: { run?: (how: { shift: boolean }) => void }, shift = false): void => {
     onClose()
-    a.run?.()
+    a.run?.({ shift })
   }
 
   return (
@@ -141,7 +142,7 @@ function Panel({ entries, x, y, parent, onClose, onBack, focusFirst, label }: Pa
                     aria-label={t.label}
                     title={t.keys ? `${t.label} (${t.keys})` : t.label}
                     onMouseEnter={() => setOpenSub(null)}
-                    onClick={() => run(t)}
+                    onClick={(ev) => run(t, ev.shiftKey)}
                   >
                     <t.icon size={16} />
                   </button>
@@ -165,7 +166,7 @@ function Panel({ entries, x, y, parent, onClose, onBack, focusFirst, label }: Pa
                 // A short delay, so moving the mouse across items doesn't flash every submenu.
                 hoverTimer.current = window.setTimeout(() => setOpenSub(hasSub ? { index: i, rect, focus: false } : null), hasSub ? 120 : 200)
               }}
-              onClick={(ev) => (hasSub ? setOpenSub({ index: i, rect: subRect(ev.currentTarget), focus: true }) : run(e))}
+              onClick={(ev) => (hasSub ? setOpenSub({ index: i, rect: subRect(ev.currentTarget), focus: true }) : run(e, ev.shiftKey))}
             >
               {Icon ? <Icon size={15} /> : <span className="menu-icon-gap" />}
               <span>{e.label}</span>

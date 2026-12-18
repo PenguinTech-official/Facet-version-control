@@ -312,7 +312,8 @@ Suggested order: ~~archives~~ → ~~PDF~~ → ~~image viewer~~ → ~~search~~ �
 - Code-sign the installer (removes the SmartScreen warning; needs a code-signing certificate).
 - Auto-update (electron-updater with a release host).
 - VMP signing for Netflix/Disney+ level DRM (needs your own castlabs EVS account, see section 7).
-- Vexa: tabs, dual-pane mode.
+- Vexa: tabs, dual-pane mode. ✅ Undo, clash dialog, Recycle Bin, disk usage, duplicates, batch rename, tags,
+  previews for Markdown and 3D ✅. Still open: git badges, a terminal, compare and sync folders.
 - Veyra: playlists, casting, video thumbnails on the seek bar.
 - Sonora: editing tags, lyrics, an equalizer, gapless playback.
 - Elaris: HTML editor for writing, drafts saved on the server, one inbox for all accounts, notifications, inline images (cid:),

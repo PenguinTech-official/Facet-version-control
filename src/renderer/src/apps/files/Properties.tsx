@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Loader2 } from 'lucide-react'
+import { Copy, Loader2 } from 'lucide-react'
 import { formatSize, type Properties as Props } from '@shared/fs'
 import { KIND_COLOR, KIND_ICON, kindOf, typeLabel, HardDrive } from './fileTypes'
 
@@ -11,6 +11,57 @@ import { KIND_COLOR, KIND_ICON, kindOf, typeLabel, HardDrive } from './fileTypes
 const when = new Intl.DateTimeFormat(undefined, { dateStyle: 'long', timeStyle: 'short' })
 const bytes = (n: number): string => `${formatSize(n)}${n >= 1024 ? ` (${n.toLocaleString()} bytes)` : ''}`
 const plural = (n: number, one: string): string => `${n.toLocaleString()} ${one}${n === 1 ? '' : 's'}`
+
+type Algo = 'sha256' | 'sha1' | 'md5'
+
+/** A file's checksum, worked out on request; paste one in to compare. */
+function Checksum({ path }: { path: string }) {
+  const [algo, setAlgo] = useState<Algo>('sha256')
+  const [sum, setSum] = useState<string | null | undefined>(undefined)
+  const [busy, setBusy] = useState(false)
+  const [compare, setCompare] = useState('')
+  useEffect(() => setSum(undefined), [path, algo])
+  const go = async (): Promise<void> => {
+    setBusy(true)
+    const r = await window.facet.vexa.checksum(path, algo)
+    setBusy(false)
+    setSum(r)
+  }
+  const want = compare.trim().toLowerCase()
+  return (
+    <dd className="props-sum">
+      <div className="props-sum-row">
+        <select value={algo} onChange={(e) => setAlgo(e.target.value as Algo)} aria-label="Checksum kind">
+          <option value="sha256">SHA-256</option>
+          <option value="sha1">SHA-1</option>
+          <option value="md5">MD5</option>
+        </select>
+        {sum ? (
+          <>
+            <code title={sum}>{sum}</code>
+            <button className="tool-btn" onClick={() => void navigator.clipboard.writeText(sum)} aria-label="Copy" title="Copy">
+              <Copy size={13} />
+            </button>
+          </>
+        ) : (
+          <button className="btn" disabled={busy} onClick={() => void go()}>
+            {busy ? 'Working…' : sum === null ? "Couldn't read it · try again" : 'Calculate'}
+          </button>
+        )}
+      </div>
+      {sum && (
+        <input
+          className={`props-sum-compare${want ? (want === sum ? ' match' : ' nomatch') : ''}`}
+          value={compare}
+          onChange={(e) => setCompare(e.target.value)}
+          placeholder="Paste a checksum to compare"
+          spellCheck={false}
+        />
+      )}
+      {sum && want && <span className={want === sum ? 'props-sum-ok' : 'props-sum-bad'}>{want === sum ? 'Matches' : "Doesn't match"}</span>}
+    </dd>
+  )
+}
 
 export function PropertiesDialog({ paths, onClose, onError }: { paths: string[]; onClose(): void; onError(message: string): void }) {
   const [list, setList] = useState<Props[] | null>(null)
@@ -162,6 +213,12 @@ export function PropertiesDialog({ paths, onClose, onError }: { paths: string[];
                     <input type="checkbox" checked={hidden} onChange={(e) => setHidden(e.target.checked)} /> Hidden
                   </label>
                 </dd>
+              </>
+            )}
+            {one && !one.isDir && !one.drive && (
+              <>
+                <dt>Checksum</dt>
+                <Checksum path={one.path} />
               </>
             )}
           </dl>

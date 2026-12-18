@@ -7617,3 +7617,641 @@ button.status-item:hover,
   display: grid;
   place-items: center;
 }
+
+/* ---------- Vexa: a taken name (clash dialog, option A) ---------- */
+.clash-modal {
+  width: min(560px, 92vw);
+}
+
+.clash-count {
+  color: var(--text-faint);
+  font-weight: 400;
+  font-size: 13px;
+}
+
+.clash-sides {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.clash-side {
+  display: grid;
+  gap: 6px;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+.clash-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-dim);
+}
+
+.clash-thumb {
+  height: 96px;
+  display: grid;
+  place-items: center;
+  border-radius: 8px;
+  background: var(--bg-hover);
+  overflow: hidden;
+}
+
+.clash-thumb img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+
+.clash-meta {
+  display: grid;
+  font-size: 12.5px;
+  color: var(--text-dim);
+}
+
+.clash-meta em {
+  font-style: normal;
+  color: var(--accent);
+}
+
+.clash-all {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+  font-size: 13px;
+}
+
+.modal-actions-gap {
+  flex: 1;
+}
+
+/* ---------- Vexa: the Recycle Bin page ---------- */
+.recycle {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  outline: none;
+}
+
+.recycle-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--border);
+}
+
+.recycle-bar .btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.recycle-summary {
+  font-size: 12.5px;
+  color: var(--text-dim);
+}
+
+.recycle-head,
+.recycle-list .list-row {
+  display: grid;
+  grid-template-columns: minmax(160px, 1.2fr) minmax(140px, 1.4fr) 150px 80px;
+  align-items: center;
+}
+
+.recycle-head {
+  padding: 0 8px;
+  border-bottom: 1px solid var(--border);
+}
+
+.recycle-head .col {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 10px;
+  font-size: 12px;
+  color: var(--text-faint);
+  text-align: left;
+}
+
+.recycle-head .col:hover {
+  color: var(--text);
+}
+
+.recycle-head .col-size,
+.recycle-list .col-size {
+  justify-content: flex-end;
+  text-align: right;
+}
+
+.recycle-list {
+  flex: 1;
+  overflow-y: auto;
+  padding: 4px 8px;
+}
+
+/* ---------- Vexa: what takes space (treemap) and duplicates ---------- */
+.usage {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+}
+
+.usage-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--border);
+}
+
+.usage-bar .btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.usage-icon {
+  color: var(--accent);
+  margin: 0 4px;
+}
+
+.usage-crumbs {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  font-size: 13px;
+}
+
+.usage-crumb {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  white-space: nowrap;
+  color: var(--text-dim);
+}
+
+.usage-crumb button {
+  padding: 3px 6px;
+  border-radius: 6px;
+  color: var(--text);
+}
+
+.usage-crumb button:hover {
+  background: var(--bg-hover);
+}
+
+.usage-total {
+  font-size: 12.5px;
+  color: var(--text-dim);
+  white-space: nowrap;
+}
+
+.usage-map {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  margin: 8px;
+  overflow: hidden;
+}
+
+.usage-block {
+  position: absolute;
+  box-sizing: border-box;
+  border: 1px solid var(--bg);
+  border-radius: 5px;
+  overflow: hidden;
+  cursor: default;
+  background: hsl(var(--hue) 45% 30%);
+}
+
+.usage-block.dir {
+  cursor: pointer;
+  background: hsl(var(--hue) 50% 24%);
+}
+
+.usage-block.other {
+  background: var(--bg-hover);
+}
+
+.usage-block:hover {
+  filter: brightness(1.18);
+}
+
+.usage-inner {
+  position: absolute;
+  box-sizing: border-box;
+  border: 1px solid hsl(var(--hue) 50% 20%);
+  border-radius: 3px;
+  background: hsl(var(--hue) 48% 36%);
+  overflow: hidden;
+}
+
+.usage-inner:hover {
+  background: hsl(var(--hue) 55% 46%);
+}
+
+.usage-label {
+  position: absolute;
+  top: 3px;
+  left: 6px;
+  right: 6px;
+  font-size: 12px;
+  color: #fff;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+}
+
+.usage-label b {
+  font-weight: 600;
+}
+
+.usage-label.small {
+  font-size: 11px;
+  opacity: 0.85;
+}
+
+.usage-scanning {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 8px;
+  color: var(--text-dim);
+  font-size: 13px;
+  text-align: center;
+}
+
+.usage-current {
+  max-width: 70ch;
+  font-size: 11.5px;
+  color: var(--text-faint);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.usage .spinner {
+  width: 22px;
+  height: 22px;
+  border: 2px solid var(--border-strong);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: spin 0.9s linear infinite;
+}
+
+.usage-foot {
+  display: flex;
+  gap: 12px;
+  padding: 6px 12px 8px;
+  font-size: 12.5px;
+  color: var(--text-dim);
+  border-top: 1px solid var(--border);
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.usage-foot b {
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dups {
+  position: relative;
+  flex: 1;
+  overflow-y: auto;
+  padding: 8px 12px;
+}
+
+.dups-note {
+  margin: 0 0 8px;
+}
+
+.dup-group {
+  margin-bottom: 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+.dup-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  font-size: 13px;
+  background: var(--bg-hover);
+}
+
+.dup-head span {
+  color: var(--text-dim);
+  font-size: 12px;
+}
+
+.dup-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 10px;
+  font-size: 12.5px;
+}
+
+.dup-row:hover {
+  background: var(--bg-hover);
+}
+
+.dup-row.ticked .dup-path {
+  color: var(--danger, #f43f5e);
+  text-decoration: line-through;
+}
+
+.dup-path {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-dim);
+}
+
+.dup-sep {
+  color: var(--text-faint);
+}
+
+/* ---------- Vexa: colour tags, starred folders, Windows icons ---------- */
+.tag-dot {
+  display: inline-block;
+  flex-shrink: 0;
+  width: 8px;
+  height: 8px;
+  margin-left: 6px;
+  border-radius: 50%;
+  vertical-align: middle;
+}
+
+.tag-dot.big {
+  width: 10px;
+  height: 10px;
+  margin: 0 3px;
+}
+
+.place-count {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--text-faint);
+}
+
+.sys-icon {
+  object-fit: contain;
+  image-rendering: auto;
+}
+
+.grid-thumb .sys-icon {
+  width: 44px;
+  height: 44px;
+}
+
+/* ---------- Vexa: batch rename ---------- */
+.br-modal {
+  width: min(760px, 94vw);
+}
+
+.br-rules {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.br-group {
+  display: grid;
+  align-content: start;
+  gap: 8px;
+}
+
+.br-field {
+  display: grid;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--text-dim);
+}
+
+.br-field input,
+.br-field select,
+.br-ext {
+  height: 30px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--bg);
+  color: var(--text);
+  font-size: 13px;
+  min-width: 0;
+}
+
+.br-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.br-checks {
+  display: grid;
+  gap: 4px;
+  font-size: 12.5px;
+}
+
+.br-checks label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.br-error {
+  margin: 0;
+  font-size: 12px;
+  color: var(--danger, #f43f5e);
+}
+
+.br-preview {
+  margin-top: 14px;
+  max-height: 260px;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 4px;
+}
+
+.br-line {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 16px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 8px;
+  border-radius: 6px;
+  font-size: 12.5px;
+  color: var(--text-faint);
+}
+
+.br-line span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.br-line.changed {
+  color: var(--text-dim);
+}
+
+.br-line.changed .br-new {
+  color: var(--text);
+}
+
+.br-line.problem .br-new,
+.br-why {
+  color: var(--danger, #f43f5e);
+}
+
+.br-why {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11.5px;
+}
+
+.br-arrow {
+  color: var(--text-faint);
+}
+
+.br-summary {
+  align-self: center;
+  font-size: 12.5px;
+  color: var(--text-dim);
+}
+
+/* ---------- Vexa: checksums, Markdown and 3D in Quick Look ---------- */
+.props-sum {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.props-sum-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.props-sum-row select,
+.props-sum-compare {
+  height: 28px;
+  padding: 0 6px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--text);
+  font-size: 12.5px;
+}
+
+.props-sum-row code {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11.5px;
+  user-select: all;
+}
+
+.props-sum-compare.match {
+  border-color: #22c55e;
+}
+
+.props-sum-compare.nomatch {
+  border-color: var(--danger, #f43f5e);
+}
+
+.props-sum-ok {
+  font-size: 12px;
+  color: #22c55e;
+}
+
+.props-sum-bad {
+  font-size: 12px;
+  color: var(--danger, #f43f5e);
+}
+
+.ql-markdown {
+  flex: 1;
+  overflow: auto;
+  padding: 20px 28px;
+}
+
+.model-view {
+  position: relative;
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.model-canvas {
+  flex: 1;
+  min-height: 0;
+  cursor: grab;
+}
+
+.model-canvas canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.model-status {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  text-align: center;
+  color: var(--text-dim);
+}
+
+.model-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-top: 1px solid var(--border);
+}
+
+.model-info {
+  margin-right: auto;
+  font-size: 12px;
+  color: var(--text-dim);
+}
+
+.model-bar select {
+  height: 26px;
+  max-width: 220px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--text);
+  font-size: 12px;
+}
