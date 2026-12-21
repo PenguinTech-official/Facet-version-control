@@ -118,6 +118,9 @@ export const BROWSER_IPC = {
   toggleBookmark: 'browser:toggle-bookmark',
   favicon: 'browser:favicon',
   clearData: 'browser:clear-data',
+  certProblem: 'browser:cert-problem',
+  certAccept: 'browser:cert-accept',
+  certAccepted: 'browser:cert-accepted',
   downloads: 'browser:downloads',
   downloadAction: 'browser:download-action',
   answerPermission: 'browser:answer-permission',
@@ -145,6 +148,20 @@ export const BROWSER_IPC = {
   permissionRequest: 'browser:permission-request',
   findInPage: 'browser:find-in-page'
 } as const
+
+/** A certificate Auralis refused for a page (for its warning page). */
+export interface CertProblem {
+  host: string
+  /** Chromium's reason, e.g. net::ERR_CERT_AUTHORITY_INVALID. */
+  error: string
+  /** SHA-256 fingerprint, as Electron gives it ("sha256/…"). */
+  fingerprint: string
+  subject: string
+  issuer: string
+  validFrom: number
+  validTo: number
+  selfSigned: boolean
+}
 
 export type DownloadAction = 'cancel' | 'pause' | 'resume' | 'open' | 'remove'
 

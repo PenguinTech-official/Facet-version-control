@@ -18,6 +18,7 @@ import { EDITOR_IPC, type Encoding, type ReadResult, type SearchFileResult, type
 import {
   BROWSER_IPC,
   type Bookmark,
+  type CertProblem,
   type DownloadAction,
   type DownloadItem,
   type HistoryEntry,
@@ -346,6 +347,12 @@ const api = {
     /** route: the tab's session, so the icon comes the same way as the page (Tor, the proxy...). */
     favicon: (url: string, route: Route): Promise<string | null> => ipcRenderer.invoke(BROWSER_IPC.favicon, url, route),
     clearData: (): Promise<void> => ipcRenderer.invoke(BROWSER_IPC.clearData),
+    /** The certificate a tab was refused for this address, for the warning page. */
+    certProblem: (wcId: number, url: string): Promise<CertProblem | null> => ipcRenderer.invoke(BROWSER_IPC.certProblem, wcId, url),
+    /** Accept the risk: trust that exact certificate for its site from now on. */
+    certAccept: (wcId: number, url: string): Promise<boolean> => ipcRenderer.invoke(BROWSER_IPC.certAccept, wcId, url),
+    /** Whether this tab's site is trusted only because its certificate was accepted (for the address bar). */
+    certAccepted: (wcId: number, url: string): Promise<'none' | 'accepted' | 'changed'> => ipcRenderer.invoke(BROWSER_IPC.certAccepted, wcId, url),
     history: (query: string, limit = 300): Promise<HistoryEntry[]> => ipcRenderer.invoke(BROWSER_IPC.history, query, limit),
     removeHistory: (url: string): void => ipcRenderer.send(BROWSER_IPC.historyRemove, url),
     clearHistory: (): Promise<void> => ipcRenderer.invoke(BROWSER_IPC.historyClear),

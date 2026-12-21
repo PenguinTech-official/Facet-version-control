@@ -11,9 +11,9 @@
     "start": "electron-vite preview",
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
     "icons": "electron scripts/make-icons.cjs",
-    "dist": "npm run build && node scripts/fetch-tor.mjs && node scripts/make-installer-nsh.mjs && electron-builder --win",
+    "dist": "npm run build && node scripts/fetch-tor.mjs && node scripts/build-thumbs.mjs && node scripts/make-installer-nsh.mjs && electron-builder --win",
     "pack": "npm run build && node scripts/fetch-tor.mjs && electron-builder --win --dir",
-    "release": "npm run build && node scripts/fetch-tor.mjs && node scripts/make-installer-nsh.mjs && electron-builder --win --publish always"
+    "release": "npm run build && node scripts/fetch-tor.mjs && node scripts/build-thumbs.mjs && node scripts/make-installer-nsh.mjs && electron-builder --win --publish always"
   },
   "dependencies": {
     "@ffprobe-installer/ffprobe": "^2.1.2",
@@ -90,6 +90,13 @@
         "filter": [
           "tor.exe",
           "docs/*.txt"
+        ]
+      },
+      {
+        "from": "resources/native",
+        "to": "native",
+        "filter": [
+          "FacetThumbs.dll"
         ]
       }
     ],

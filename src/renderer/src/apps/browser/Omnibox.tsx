@@ -12,6 +12,8 @@ interface Props {
   engine: SearchEngineId
   bookmarked: boolean
   canBookmark: boolean
+  /** An https site trusted only because you accepted its certificate. */
+  certAccepted?: boolean
   zoom: number
   onNavigate(url: string): void
   onToggleBookmark(): void
@@ -86,14 +88,14 @@ export const Omnibox = forwardRef<HTMLInputElement, Props>(function Omnibox(prop
     e.preventDefault()
   }
 
-  const secure = url.startsWith('https://')
-  const insecure = url.startsWith('http://')
+  const secure = url.startsWith('https://') && !props.certAccepted
+  const insecure = url.startsWith('http://') || (url.startsWith('https://') && !!props.certAccepted)
   const torOn = useTorOn()
   const StateIcon = isPrivate ? VenetianMask : secure ? Lock : insecure ? TriangleAlert : Search
 
   return (
     <div className={`omnibox${focused ? ' focused' : ''}${isPrivate ? ' private' : ''}`}>
-      <span className={`omnibox-state${insecure ? ' warn' : ''}`} title={isPrivate ? 'Private tab' : secure ? 'Secure connection' : insecure ? 'Not secure' : ''}>
+      <span className={`omnibox-state${insecure ? ' warn' : ''}`} title={isPrivate ? 'Private tab' : secure ? 'Secure connection' : props.certAccepted ? "Not secure: you accepted this site's certificate" : insecure ? 'Not secure' : ''}>
         <StateIcon size={14} />
       </span>
       {isPrivate && torOn && <TorBadge />}

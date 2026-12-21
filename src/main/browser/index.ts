@@ -10,6 +10,7 @@ import {
   type Session,
   type WebContents
 } from 'electron'
+import { clearCertExceptions, setupCertificates } from './certs'
 import { BROWSER_IPC, PARTITION, isRoute, type Route, type DownloadAction, type OpenTabRequest, type PermissionRequest, SEARCH_ENGINES } from '@shared/browser'
 import { getSettings, onSettingsChange } from '../settings'
 import { attachSession, forgetCount, resetCount, setAdblockEnabled, adblockReady } from './adblock'
@@ -347,6 +348,11 @@ export function setupBrowser(): void {
     })
   })
 
+  setupCertificates(
+    [normal, incognito, direct, viaProxy, viaTor].map((x) => ({ session: x, ephemeral: isEphemeral(x) })),
+    isBrowserSession,
+    isEphemeral
+  )
   registerIpc()
 }
 
@@ -366,6 +372,7 @@ function registerIpc(): void {
   ipcMain.handle(BROWSER_IPC.useTor, () => applyNetwork(getSettings()))
   ipcMain.handle(BROWSER_IPC.clearData, async () => {
     clearHistory()
+    await clearCertExceptions()
     await Promise.all([normal, direct, viaProxy].flatMap((x) => [x.clearStorageData(), x.clearCache(), x.clearAuthCache()]))
   })
   ipcMain.handle(BROWSER_IPC.history, (_e, query: unknown, limit: unknown) => listHistory(query, Number(limit) || 300))

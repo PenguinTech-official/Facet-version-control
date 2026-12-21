@@ -960,6 +960,9 @@ select {
   width: 100%;
   height: 100%;
   border: none;
+  /* Pages are drawn see-through; a page that sets no background of its own gets white under it, as in Chrome
+     (otherwise its dark text sat on the dark window). */
+  background: #fff;
 }
 
 .page-message {
@@ -8793,4 +8796,59 @@ button.status-item:hover,
 .toggle:disabled {
   opacity: 0.45;
   cursor: default;
+}
+
+/* ---------- Auralis: untrusted certificate warning ---------- */
+.cert-warning {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  max-width: 560px;
+  text-align: center;
+}
+
+.cert-warning > svg {
+  color: #f59e0b;
+}
+
+.cert-actions {
+  display: flex;
+  gap: 8px;
+  justify-content: center;
+}
+
+.cert-details {
+  width: 100%;
+  margin-top: 6px;
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  text-align: left;
+  font-size: 13px;
+}
+
+.cert-details p {
+  margin: 0 0 10px;
+}
+
+.cert-details dl {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 4px 12px;
+  margin: 0 0 12px;
+}
+
+.cert-details dt {
+  color: var(--text-dim);
+}
+
+.cert-details dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.cert-details .mono {
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 11.5px;
 }

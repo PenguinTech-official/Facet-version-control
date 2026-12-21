@@ -410,6 +410,7 @@ FunctionEnd
   WriteRegStr SHCTX "Software\Classes\Facet.Player.Video" "" "Video (Facet)"
   WriteRegStr SHCTX "Software\Classes\Facet.Player.Video" "AppUserModelID" "app.facet.player"
   WriteRegStr SHCTX "Software\Classes\Facet.Player.Video\DefaultIcon" "" "$INSTDIR\resources\icons\player.ico,0"
+  WriteRegStr SHCTX "Software\Classes\Facet.Player.Video" "TypeOverlay" "$INSTDIR\resources\icons\player.ico"
   WriteRegStr SHCTX "Software\Classes\Facet.Player.Video\shell\open" "FriendlyAppName" "Veyra"
   WriteRegStr SHCTX "Software\Classes\Facet.Player.Video\shell\open\command" "" '"$INSTDIR\${APP_EXECUTABLE_FILENAME}" --app=player "%1"'
   WriteRegStr SHCTX "Software\Classes\.mp4\OpenWithProgids" "Facet.Player.Video" ""
@@ -457,6 +458,7 @@ FunctionEnd
   WriteRegStr SHCTX "Software\Classes\Facet.Player.Audio" "" "Audio (Facet)"
   WriteRegStr SHCTX "Software\Classes\Facet.Player.Audio" "AppUserModelID" "app.facet.player"
   WriteRegStr SHCTX "Software\Classes\Facet.Player.Audio\DefaultIcon" "" "$INSTDIR\resources\icons\player.ico,0"
+  WriteRegStr SHCTX "Software\Classes\Facet.Player.Audio" "TypeOverlay" "$INSTDIR\resources\icons\player.ico"
   WriteRegStr SHCTX "Software\Classes\Facet.Player.Audio\shell\open" "FriendlyAppName" "Veyra"
   WriteRegStr SHCTX "Software\Classes\Facet.Player.Audio\shell\open\command" "" '"$INSTDIR\${APP_EXECUTABLE_FILENAME}" --app=player "%1"'
   WriteRegStr SHCTX "Software\Classes\.mp3\OpenWithProgids" "Facet.Player.Audio" ""
@@ -498,6 +500,7 @@ FunctionEnd
   WriteRegStr SHCTX "Software\Classes\Facet.Browser.HTML" "" "Web page (Facet)"
   WriteRegStr SHCTX "Software\Classes\Facet.Browser.HTML" "AppUserModelID" "app.facet.browser"
   WriteRegStr SHCTX "Software\Classes\Facet.Browser.HTML\DefaultIcon" "" "$INSTDIR\resources\icons\browser.ico,0"
+  WriteRegStr SHCTX "Software\Classes\Facet.Browser.HTML" "TypeOverlay" "$INSTDIR\resources\icons\browser.ico"
   WriteRegStr SHCTX "Software\Classes\Facet.Browser.HTML\shell\open" "FriendlyAppName" "Auralis"
   WriteRegStr SHCTX "Software\Classes\Facet.Browser.HTML\shell\open\command" "" '"$INSTDIR\${APP_EXECUTABLE_FILENAME}" --app=browser "%1"'
   WriteRegStr SHCTX "Software\Classes\.htm\OpenWithProgids" "Facet.Browser.HTML" ""
@@ -515,6 +518,7 @@ FunctionEnd
   WriteRegStr SHCTX "Software\Classes\Facet.Editor.Text" "" "Text file (Facet)"
   WriteRegStr SHCTX "Software\Classes\Facet.Editor.Text" "AppUserModelID" "app.facet.editor"
   WriteRegStr SHCTX "Software\Classes\Facet.Editor.Text\DefaultIcon" "" "$INSTDIR\resources\icons\editor.ico,0"
+  WriteRegStr SHCTX "Software\Classes\Facet.Editor.Text" "TypeOverlay" "$INSTDIR\resources\icons\editor.ico"
   WriteRegStr SHCTX "Software\Classes\Facet.Editor.Text\shell\open" "FriendlyAppName" "Devora"
   WriteRegStr SHCTX "Software\Classes\Facet.Editor.Text\shell\open\command" "" '"$INSTDIR\${APP_EXECUTABLE_FILENAME}" --app=editor "%1"'
   WriteRegStr SHCTX "Software\Classes\.txt\OpenWithProgids" "Facet.Editor.Text" ""
@@ -638,6 +642,7 @@ FunctionEnd
   WriteRegStr SHCTX "Software\Classes\Facet.Music.Audio" "" "Music (Facet)"
   WriteRegStr SHCTX "Software\Classes\Facet.Music.Audio" "AppUserModelID" "app.facet.music"
   WriteRegStr SHCTX "Software\Classes\Facet.Music.Audio\DefaultIcon" "" "$INSTDIR\resources\icons\music.ico,0"
+  WriteRegStr SHCTX "Software\Classes\Facet.Music.Audio" "TypeOverlay" "$INSTDIR\resources\icons\music.ico"
   WriteRegStr SHCTX "Software\Classes\Facet.Music.Audio\shell\open" "FriendlyAppName" "Sonora"
   WriteRegStr SHCTX "Software\Classes\Facet.Music.Audio\shell\open\command" "" '"$INSTDIR\${APP_EXECUTABLE_FILENAME}" --app=music "%1"'
   WriteRegStr SHCTX "Software\Classes\.mp3\OpenWithProgids" "Facet.Music.Audio" ""
@@ -679,6 +684,7 @@ FunctionEnd
   WriteRegStr SHCTX "Software\Classes\Facet.Images.Image" "" "Image (Facet)"
   WriteRegStr SHCTX "Software\Classes\Facet.Images.Image" "AppUserModelID" "app.facet.images"
   WriteRegStr SHCTX "Software\Classes\Facet.Images.Image\DefaultIcon" "" "$INSTDIR\resources\icons\images.ico,0"
+  WriteRegStr SHCTX "Software\Classes\Facet.Images.Image" "TypeOverlay" "$INSTDIR\resources\icons\images.ico"
   WriteRegStr SHCTX "Software\Classes\Facet.Images.Image\shell\open" "FriendlyAppName" "Lumora"
   WriteRegStr SHCTX "Software\Classes\Facet.Images.Image\shell\open\command" "" '"$INSTDIR\${APP_EXECUTABLE_FILENAME}" --app=images "%1"'
   WriteRegStr SHCTX "Software\Classes\.png\OpenWithProgids" "Facet.Images.Image" ""
@@ -710,6 +716,7 @@ FunctionEnd
   WriteRegStr SHCTX "Software\Classes\Facet.Pdf.Document" "" "PDF document (Facet)"
   WriteRegStr SHCTX "Software\Classes\Facet.Pdf.Document" "AppUserModelID" "app.facet.pdf"
   WriteRegStr SHCTX "Software\Classes\Facet.Pdf.Document\DefaultIcon" "" "$INSTDIR\resources\icons\pdf.ico,0"
+  WriteRegStr SHCTX "Software\Classes\Facet.Pdf.Document" "TypeOverlay" "$INSTDIR\resources\icons\pdf.ico"
   WriteRegStr SHCTX "Software\Classes\Facet.Pdf.Document\shell\open" "FriendlyAppName" "Docura"
   WriteRegStr SHCTX "Software\Classes\Facet.Pdf.Document\shell\open\command" "" '"$INSTDIR\${APP_EXECUTABLE_FILENAME}" --app=pdf "%1"'
   WriteRegStr SHCTX "Software\Classes\.pdf\OpenWithProgids" "Facet.Pdf.Document" ""
@@ -717,6 +724,7 @@ FunctionEnd
   WriteRegStr SHCTX "Software\Classes\Facet.Archiver.Archive" "" "Archive (Facet)"
   WriteRegStr SHCTX "Software\Classes\Facet.Archiver.Archive" "AppUserModelID" "app.facet.archiver"
   WriteRegStr SHCTX "Software\Classes\Facet.Archiver.Archive\DefaultIcon" "" "$INSTDIR\resources\icons\archiver.ico,0"
+  WriteRegStr SHCTX "Software\Classes\Facet.Archiver.Archive" "TypeOverlay" "$INSTDIR\resources\icons\archiver.ico"
   WriteRegStr SHCTX "Software\Classes\Facet.Archiver.Archive\shell\open" "FriendlyAppName" "Zyvera"
   WriteRegStr SHCTX "Software\Classes\Facet.Archiver.Archive\shell\open\command" "" '"$INSTDIR\${APP_EXECUTABLE_FILENAME}" --app=archiver "%1"'
   WriteRegStr SHCTX "Software\Classes\.zip\OpenWithProgids" "Facet.Archiver.Archive" ""
@@ -753,6 +761,19 @@ FunctionEnd
   WriteRegStr SHCTX "Software\Facet\archiver\Capabilities\FileAssociations" ".iso" "Facet.Archiver.Archive"
   WriteRegStr SHCTX "Software\Classes\.001\OpenWithProgids" "Facet.Archiver.Archive" ""
   WriteRegStr SHCTX "Software\Facet\archiver\Capabilities\FileAssociations" ".001" "Facet.Archiver.Archive"
+
+  ; ---------- thumbnails Windows can't make itself: SVG drawings and PDF pages (native/thumbs) ----------
+  IfFileExists "$INSTDIR\resources\native\FacetThumbs.dll" 0 facet_no_thumbs
+  WriteRegStr SHCTX "Software\Classes\CLSID\{6E1F8C2A-4B3D-4F5E-9A7B-0C1D2E3F4A5B}" "" "Facet thumbnails"
+  WriteRegStr SHCTX "Software\Classes\CLSID\{6E1F8C2A-4B3D-4F5E-9A7B-0C1D2E3F4A5B}\InprocServer32" "" "$INSTDIR\resources\native\FacetThumbs.dll"
+  WriteRegStr SHCTX "Software\Classes\CLSID\{6E1F8C2A-4B3D-4F5E-9A7B-0C1D2E3F4A5B}\InprocServer32" "ThreadingModel" "Apartment"
+  WriteRegStr SHCTX "Software\Classes\Facet.Pdf.Document\ShellEx\{e357fccd-a995-4576-b01f-234630154e96}" "" "{6E1F8C2A-4B3D-4F5E-9A7B-0C1D2E3F4A5B}"
+  ; SVG: only when no other program makes SVG thumbnails
+  ReadRegStr $0 SHCTX "Software\Classes\SystemFileAssociations\.svg\ShellEx\{e357fccd-a995-4576-b01f-234630154e96}" ""
+  ${If} $0 == ""
+    WriteRegStr SHCTX "Software\Classes\SystemFileAssociations\.svg\ShellEx\{e357fccd-a995-4576-b01f-234630154e96}" "" "{6E1F8C2A-4B3D-4F5E-9A7B-0C1D2E3F4A5B}"
+  ${EndIf}
+  facet_no_thumbs:
 
   ; ---------- Default apps: Player and Browser can be chosen in Windows Settings ----------
   WriteRegStr SHCTX "Software\Facet\browser\Capabilities" "ApplicationName" "Auralis"
@@ -1092,6 +1113,12 @@ FunctionEnd
   ${If} $0 == "FacetFiles"
     DeleteRegValue HKCU "Software\Classes\Drive\shell" ""
   ${EndIf}
+  ; Facet's thumbnail handler (only what Facet registered)
+  ReadRegStr $0 SHCTX "Software\Classes\SystemFileAssociations\.svg\ShellEx\{e357fccd-a995-4576-b01f-234630154e96}" ""
+  ${If} $0 == "{6E1F8C2A-4B3D-4F5E-9A7B-0C1D2E3F4A5B}"
+    DeleteRegKey SHCTX "Software\Classes\SystemFileAssociations\.svg\ShellEx\{e357fccd-a995-4576-b01f-234630154e96}"
+  ${EndIf}
+  DeleteRegKey SHCTX "Software\Classes\CLSID\{6E1F8C2A-4B3D-4F5E-9A7B-0C1D2E3F4A5B}"
   System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
   facet_uninstall_done:
 !macroend

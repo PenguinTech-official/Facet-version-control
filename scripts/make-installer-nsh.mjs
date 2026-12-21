@@ -18,6 +18,9 @@ const OLD_NAMES = ['Facet Browser', 'Facet Player', 'Facet Files', 'Facet Editor
 const OLD_SHORTCUTS = REG
 const EXE = '$INSTDIR\\${APP_EXECUTABLE_FILENAME}'
 const ICON = (id) => `$INSTDIR\\resources\\icons\\${id}.ico`
+/** native/thumbs/thumbs.cpp's class, and Windows' key for thumbnail handlers. */
+const THUMBS_CLSID = '{6E1F8C2A-4B3D-4F5E-9A7B-0C1D2E3F4A5B}'
+const THUMB_HANDLER = '{e357fccd-a995-4576-b01f-234630154e96}'
 const L = []
 const add = (s = '') => L.push(s)
 
@@ -153,6 +156,8 @@ for (const [progId, app, label, exts] of TYPES) {
   add(`  WriteRegStr SHCTX "Software\\Classes\\${progId}" "" "${label} (Facet)"`)
   add(`  WriteRegStr SHCTX "Software\\Classes\\${progId}" "AppUserModelID" "app.facet.${app}"`)
   add(`  WriteRegStr SHCTX "Software\\Classes\\${progId}\\DefaultIcon" "" "${ICON(app)},0"`)
+  // Thumbnails (photos, video frames, PDF pages) get the app's logo small in the corner, as Windows does for Photos.
+  add(`  WriteRegStr SHCTX "Software\\Classes\\${progId}" "TypeOverlay" "${ICON(app)}"`)
   add(`  WriteRegStr SHCTX "Software\\Classes\\${progId}\\shell\\open" "FriendlyAppName" "${APPS.find((a) => a[0] === app)[1]}"`)
   add(`  WriteRegStr SHCTX "Software\\Classes\\${progId}\\shell\\open\\command" "" '"${EXE}" --app=${app} "%1"'`)
   for (const ext of exts) {
@@ -160,6 +165,19 @@ for (const [progId, app, label, exts] of TYPES) {
     add(`  WriteRegStr SHCTX "Software\\Facet\\${app}\\Capabilities\\FileAssociations" ".${ext}" "${progId}"`)
   }
 }
+add()
+add("  ; ---------- thumbnails Windows can't make itself: SVG drawings and PDF pages (native/thumbs) ----------")
+add(`  IfFileExists "$INSTDIR\\resources\\native\\FacetThumbs.dll" 0 facet_no_thumbs`)
+add(`  WriteRegStr SHCTX "Software\\Classes\\CLSID\\${THUMBS_CLSID}" "" "Facet thumbnails"`)
+add(`  WriteRegStr SHCTX "Software\\Classes\\CLSID\\${THUMBS_CLSID}\\InprocServer32" "" "$INSTDIR\\resources\\native\\FacetThumbs.dll"`)
+add(`  WriteRegStr SHCTX "Software\\Classes\\CLSID\\${THUMBS_CLSID}\\InprocServer32" "ThreadingModel" "Apartment"`)
+add(`  WriteRegStr SHCTX "Software\\Classes\\Facet.Pdf.Document\\ShellEx\\${THUMB_HANDLER}" "" "${THUMBS_CLSID}"`)
+add('  ; SVG: only when no other program makes SVG thumbnails')
+add(`  ReadRegStr $0 SHCTX "Software\\Classes\\SystemFileAssociations\\.svg\\ShellEx\\${THUMB_HANDLER}" ""`)
+add('  ${If} $0 == ""')
+add(`    WriteRegStr SHCTX "Software\\Classes\\SystemFileAssociations\\.svg\\ShellEx\\${THUMB_HANDLER}" "" "${THUMBS_CLSID}"`)
+add('  ${EndIf}')
+add('  facet_no_thumbs:')
 add()
 add('  ; ---------- Default apps: Player and Browser can be chosen in Windows Settings ----------')
 for (const [id, name, desc] of APPS.filter(([id]) => id !== 'files' && id !== 'hub')) {
@@ -260,6 +278,12 @@ for (const key of ['Directory', 'Drive']) {
   add(`    DeleteRegValue HKCU "Software\\Classes\\${key}\\shell" ""`)
   add('  ${EndIf}')
 }
+add("  ; Facet's thumbnail handler (only what Facet registered)")
+add(`  ReadRegStr $0 SHCTX "Software\\Classes\\SystemFileAssociations\\.svg\\ShellEx\\${THUMB_HANDLER}" ""`)
+add(`  \${If} $0 == "${THUMBS_CLSID}"`)
+add(`    DeleteRegKey SHCTX "Software\\Classes\\SystemFileAssociations\\.svg\\ShellEx\\${THUMB_HANDLER}"`)
+add('  ${EndIf}')
+add(`  DeleteRegKey SHCTX "Software\\Classes\\CLSID\\${THUMBS_CLSID}"`)
 add("  System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'")
 add('  facet_uninstall_done:')
 add('!macroend')

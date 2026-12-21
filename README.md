@@ -392,6 +392,23 @@ scripts             Icon rendering, installer script generator, VMP-signing hook
   spaces; they load when you open them. Private tabs are never saved.
 - Links that other apps open (a sign-in page, a link in mail) open on that page, also when Auralis wasn't running.
 
+## Auralis: untrusted certificates
+
+A site whose certificate Windows doesn't trust (a camera recorder, a router, a device with its own certificate) shows
+a warning page. **Advanced** says why and shows the certificate; **Accept the risk and continue** trusts that exact
+certificate for that site. If the site's certificate ever changes, Auralis warns again, even while it's running. The
+address bar then shows "Not secure". Private and Tor windows forget accepted certificates when Auralis closes; Clear
+browsing data forgets them all. Other Facet apps (Elaris included) never accept an untrusted certificate.
+
+With **Continue where you left off** on, Auralis reopens the tab you were on last; with it off, it starts fresh.
+
+## Explorer thumbnails
+
+Files that Facet apps open keep their pictures in Explorer: photos and video frames come from Windows, with the
+app's logo small in the corner. Windows makes no thumbnails for SVG drawings or (without a PDF app that adds them)
+PDF pages; Facet's own thumbnail handler (native/thumbs, built by `npm run dist` with Visual Studio Build Tools)
+draws those. It's registered for SVG only when no other program already handles SVG.
+
 ## Auralis privacy
 
 - **Private windows** (Ctrl Shift N, the mask button, or "Open link in private window") use an in-memory session,

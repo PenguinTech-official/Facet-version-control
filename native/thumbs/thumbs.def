@@ -1,0 +1,4 @@
+LIBRARY FacetThumbs
+EXPORTS
+  DllGetClassObject PRIVATE
+  DllCanUnloadNow PRIVATE

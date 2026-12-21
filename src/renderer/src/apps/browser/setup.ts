@@ -79,10 +79,13 @@ export async function setupBrowserWindow(): Promise<void> {
   }
   window.facet.onOpenFiles(open)
 
-  // The first window of a start continues where you left off (restored tabs load when you open them).
-  // A private window keeps nothing and restores nothing.
+  // The first window of a start continues where you left off, when that's on in Settings: the tab you were on
+  // last comes back (with its space), not every tab. A private window keeps nothing and restores nothing.
   const session = privateWindow ? null : await window.facet.browser.takeSession().catch(() => null)
-  if (session?.tabs.length) useStore.getState().restore(session.tabs, session.groups, session.active)
+  if (session?.tabs.length) {
+    const last = session.tabs[Math.min(Math.max(session.active, 0), session.tabs.length - 1)]
+    useStore.getState().restore([last], session.groups.filter((g) => g.id === last.groupId), 0)
+  }
 
   // Started with a link (another app opened one, such as a sign-in page): show it, in place of the blank tab.
   const { launch, tabs } = useStore.getState()

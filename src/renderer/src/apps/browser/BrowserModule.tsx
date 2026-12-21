@@ -10,6 +10,7 @@ interface ModuleProps {
   tabId: string
   active: boolean
 }
+import { CertWarning, isCertError } from './CertWarning'
 import { Omnibox } from './Omnibox'
 import { usePageEvents, useBookmarks } from './pageEvents'
 import { ConnectionButton, DownloadsButton, ShieldButton } from './Popovers'
@@ -44,6 +45,27 @@ export default function BrowserModule({ tabId, active }: ModuleProps) {
   const [loading, setLoading] = useState(false)
   const [asleep, setAsleep] = useState(tab?.asleep === true) // restored tabs start unloaded
   const [error, setError] = useState<{ code: number; text: string; url: string } | null>(null)
+  /** The page's site is trusted only because its certificate was accepted on the warning page. */
+  const [certAccepted, setCertAccepted] = useState(false)
+  /** Bumped on every navigation (a reload keeps the address), so the certificate state is checked each time. */
+  const [navCount, setNavCount] = useState(0)
+  useEffect(() => {
+    setCertAccepted(false)
+    if (wcId === null || !url.startsWith('https://')) return
+    let live = true
+    void window.facet.browser.certAccepted(wcId, url).then((v) => {
+      if (!live) return
+      setCertAccepted(v !== 'none')
+      // The site's certificate changed since you accepted it: stop, and warn again over the page.
+      if (v === 'changed') {
+        view?.stop()
+        setError({ code: -202, text: 'net::ERR_CERT_AUTHORITY_INVALID', url })
+      }
+    })
+    return () => {
+      live = false
+    }
+  }, [wcId, url, navCount])
   const [crashed, setCrashed] = useState(false)
   const [hoverUrl, setHoverUrl] = useState('')
   const [zoom, setZoom] = useState(1)
@@ -146,6 +168,7 @@ export default function BrowserModule({ tabId, active }: ModuleProps) {
       },
       'did-navigate': (e: { url: string }) => {
         const prevHost = hostOf(urlRef.current)
+        setNavCount((n) => n + 1)
         setUrl(e.url)
         setTabMeta(tabId, { current: e.url })
         setError(null)
@@ -340,6 +363,7 @@ export default function BrowserModule({ tabId, active }: ModuleProps) {
           engine={engine}
           bookmarked={bookmarked}
           canBookmark={canBookmark}
+          certAccepted={certAccepted}
           zoom={zoom}
           onNavigate={navigate}
           onToggleBookmark={toggleBookmark}
@@ -406,7 +430,22 @@ export default function BrowserModule({ tabId, active }: ModuleProps) {
           </div>
         )}
 
-        {(error || crashed) && (
+        {error && !crashed && isCertError(error.code) ? (
+          <CertWarning
+            wcId={wcId}
+            url={error.url}
+            code={error.code}
+            onAccepted={() => {
+              const target = error.url
+              setError(null)
+              view?.loadURL(target).catch(() => undefined)
+            }}
+            onBack={() => {
+              if (view?.canGoBack()) view.goBack()
+              else setError(null)
+            }}
+          />
+        ) : (error || crashed) && (
           <div className="page-error">
             <TriangleAlert size={34} />
             <h2>{crashed ? 'This page crashed' : "This page couldn't load"}</h2>
