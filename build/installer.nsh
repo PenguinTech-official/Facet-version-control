@@ -198,7 +198,7 @@ Function FacetShortcutsPage
   ${If} $FacetDesk_archiver == "1"
     ${NSD_Check} $FacetBox_archiver
   ${EndIf}
-  ${NSD_CreateCheckbox} 0% 80u 32% 14u "Facet"
+  ${NSD_CreateCheckbox} 0% 80u 32% 14u "Facet launcher"
   Pop $FacetBox_hub
   ${If} $FacetDesk_hub == "1"
     ${NSD_Check} $FacetBox_hub
