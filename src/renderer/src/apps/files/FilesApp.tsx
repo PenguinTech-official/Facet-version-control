@@ -379,6 +379,57 @@ function dropMode(sources: string[] | null, dest: string, e: { ctrlKey: boolean;
   return volumeOf(sources[0]) === volumeOf(dest) ? 'move' : 'copy'
 }
 
+/**
+ * The drop effect to show: the one wanted when the drag offers it, else one it does offer. A drag only offering copy
+ * (browsers, mail, and Windows' own drag started by Vexa) refuses the drop when the page asks for move.
+ */
+function effectFor(dt: DataTransfer, mode: DropMode | null): 'copy' | 'move' | 'link' {
+  const allowed = dt.effectAllowed.toLowerCase()
+  const ok = (x: string): boolean => allowed === 'all' || allowed === 'uninitialized' || allowed.includes(x)
+  const want = mode ?? 'copy'
+  if (ok(want)) return want
+  return ok('copy') ? 'copy' : ok('move') ? 'move' : 'link'
+}
+
+/**
+ * What a drop does. Vexa's own drags follow Explorer's drive rule; a drag from another app also has to be one it
+ * offers, so a source that only allows copying (mail, browsers) is never moved away.
+ */
+function dropModeFor(e: React.DragEvent, sources: string[], dest: string, own: boolean): DropMode {
+  const mode = dropMode(sources, dest, e) ?? 'copy'
+  return own ? mode : effectFor(e.dataTransfer, mode)
+}
+
+/** Files, or a link or text from another app (saved as a .url or .txt file). */
+const canDrop = (dt: DataTransfer): boolean => dt.types.includes('Files') || dt.types.includes('text/uri-list') || dt.types.includes('text/plain')
+
+/** The files a drop brings: the dropped files, else what this window is dragging. */
+function droppedPaths(dt: DataTransfer): string[] {
+  const files = [...dt.files].map((f) => window.facet.fs.pathForFile(f)).filter(Boolean)
+  return files.length ? files : (dragSources ?? [])
+}
+
+/** A link or text dropped from another app becomes a file in dest. */
+function dropText(dt: DataTransfer, dest: string): Promise<OpResult> | null {
+  const url = dt
+    .getData('text/uri-list')
+    .split(/\r?\n/)
+    .find((l) => l && !l.startsWith('#'))
+  if (url && /^(https?|ftp|mailto):/i.test(url)) {
+    let name = 'Link'
+    try {
+      const u = new URL(url)
+      name = (decodeURIComponent(u.pathname.split('/').filter(Boolean).pop() ?? '') || u.hostname || 'Link').replace(/[<>:"/\\|?*\x00-\x1f]/g, ' ').trim().slice(0, 80) || 'Link'
+    } catch {
+      /* keep "Link" */
+    }
+    return window.facet.fs.newFile(dest, `${name}.url`, `[InternetShortcut]\r\nURL=${url}\r\n`)
+  }
+  const text = dt.getData('text/plain')
+  if (!text) return null
+  return window.facet.fs.newFile(dest, 'Dropped text.txt', text)
+}
+
 /** The sources that can go into dest: not dest itself or a folder holding it, and (moving) not already there. */
 function droppable(sources: string[], dest: string, mode: DropMode): string[] {
   const d = dest.toLowerCase()
@@ -405,7 +456,7 @@ const DROP_VERB: Record<DropMode, string> = { move: 'Move to', copy: 'Copy to', 
 function DropHint({ hint }: { hint: { x: number; y: number; text: string } | null }) {
   if (!hint) return null
   return (
-    <div className="drop-hint" style={{ left: hint.x + 14, top: hint.y + 18 }}>
+    <div className="vexa-drop-hint" style={{ left: hint.x + 14, top: hint.y + 18 }}>
       {hint.text}
     </div>
   )
@@ -2025,17 +2076,19 @@ export function Pane(props: PaneProps) {
               onContextMenu={(e) => e.target === e.currentTarget && path && onContext(e, null)}
               onMouseDown={(e) => e.target === e.currentTarget && setSelected(new Set())}
               onDragOver={(e) => {
-                if (!e.dataTransfer.types.includes('Files')) return
+                if (!canDrop(e.dataTransfer)) return
                 const at = dropAt(e)
                 if (!at) return
+                const files = e.dataTransfer.types.includes('Files')
+                if (archive && !files) return
                 e.preventDefault()
                 if (archive) {
-                  e.dataTransfer.dropEffect = 'copy'
+                  e.dataTransfer.dropEffect = effectFor(e.dataTransfer, 'copy')
                   return
                 }
-                const mode = dropMode(dragSources, at.dest, e)
-                e.dataTransfer.dropEffect = mode === 'link' ? 'link' : mode === 'copy' ? 'copy' : 'move'
-                const text = `${mode ? DROP_VERB[mode] : 'Drop in'} ${at.name}`
+                const mode = files ? dropMode(dragSources, at.dest, e) : 'copy'
+                e.dataTransfer.dropEffect = effectFor(e.dataTransfer, mode)
+                const text = files ? `${mode ? DROP_VERB[mode] : 'Drop in'} ${at.name}` : `Save in ${at.name}`
                 const { clientX: x, clientY: y } = e
                 setDrop((d) => (d && d.dest === at.dest && d.text === text && Math.abs(d.x - x) < 3 && Math.abs(d.y - y) < 3 ? d : { dest: at.dest, x, y, text }))
               }}
@@ -2046,11 +2099,17 @@ export function Pane(props: PaneProps) {
                 e.preventDefault()
                 setDrop(null)
                 const at = dropAt(e)
-                const dropped = [...e.dataTransfer.files].map((f) => window.facet.fs.pathForFile(f)).filter(Boolean)
+                const own = !!dragSources
+                const dropped = droppedPaths(e.dataTransfer)
                 dragSources = null
-                if (!at || !dropped.length) return
+                if (!at) return
+                if (!dropped.length) {
+                  const job = archive ? null : dropText(e.dataTransfer, at.dest)
+                  if (job) await run(job, `Saved ${at.dest === path ? 'here' : `in ${at.name}`}`)
+                  return
+                }
                 if (archive) return addToArchive(dropped)
-                const mode = dropMode(dropped, at.dest, e) ?? 'copy'
+                const mode = dropModeFor(e, dropped, at.dest, own)
                 const n = droppable(dropped, at.dest, mode).length
                 const job = dropFiles(dropped, at.dest, mode)
                 if (!job) return
@@ -3481,13 +3540,13 @@ function Sidebar({ places, path, onGo, onSearch, onMenu }: { places: Place[]; pa
         if (!el || !e.dataTransfer.types.includes('Files')) return
         e.preventDefault()
         if (el.dataset.drop === RECYCLE || isTagPath(el.dataset.drop)) {
-          e.dataTransfer.dropEffect = el.dataset.drop === RECYCLE ? 'move' : 'link'
+          e.dataTransfer.dropEffect = effectFor(e.dataTransfer, el.dataset.drop === RECYCLE ? 'move' : 'link')
           setOver(el)
           setHint({ x: e.clientX, y: e.clientY, text: el.dataset.drop === RECYCLE ? 'Move to Recycle Bin' : `Tag ${el.dataset.name}` })
           return
         }
         const mode = dropMode(dragSources, el.dataset.drop!, e)
-        e.dataTransfer.dropEffect = mode === 'link' ? 'link' : mode === 'copy' ? 'copy' : 'move'
+        e.dataTransfer.dropEffect = effectFor(e.dataTransfer, mode)
         setOver(el)
         setHint({ x: e.clientX, y: e.clientY, text: `${mode ? DROP_VERB[mode] : 'Drop in'} ${el.dataset.name}` })
       }}
@@ -3503,7 +3562,8 @@ function Sidebar({ places, path, onGo, onSearch, onMenu }: { places: Place[]; pa
         setHint(null)
         if (!el) return
         e.preventDefault()
-        const dropped = [...e.dataTransfer.files].map((f) => window.facet.fs.pathForFile(f)).filter(Boolean)
+        const own = !!dragSources
+        const dropped = droppedPaths(e.dataTransfer)
         dragSources = null
         if (dropped.length && isTagPath(el.dataset.drop)) {
           setTag(dropped, el.dataset.drop!.slice(TAG_PREFIX.length) as TagId)
@@ -3516,7 +3576,7 @@ function Sidebar({ places, path, onGo, onSearch, onMenu }: { places: Place[]; pa
           })
           return
         }
-        if (dropped.length) void dropFiles(dropped, el.dataset.drop!, dropMode(dropped, el.dataset.drop!, e) ?? 'copy')
+        if (dropped.length) void dropFiles(dropped, el.dataset.drop!, dropModeFor(e, dropped, el.dataset.drop!, own))
       }}
     >
       <DropHint hint={hint} />

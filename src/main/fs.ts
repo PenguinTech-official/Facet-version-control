@@ -276,11 +276,12 @@ export function setupFs(): void {
       return fail(err)
     }
   })
-  ipcMain.handle(FS_IPC.newFile, async (_e, dir: unknown, name: unknown): Promise<OpResult> => {
+  ipcMain.handle(FS_IPC.newFile, async (_e, dir: unknown, name: unknown, content?: unknown): Promise<OpResult> => {
     if (!isPath(dir) || !validName(name)) return { ok: false, error: 'That name isn\'t allowed.' }
     const target = uniqueTarget(dir, name)
     try {
-      await writeFile(target, '', { flag: 'wx' })
+      // Content: text or a link dropped from another app.
+      await writeFile(target, typeof content === 'string' ? content.slice(0, 16 * 1024 * 1024) : '', { flag: 'wx' })
       return { ok: true, paths: [target] }
     } catch (err) {
       return fail(err)
