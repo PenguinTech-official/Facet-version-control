@@ -93,7 +93,9 @@ export const VEXA_IPC = {
   recentFiles: 'vexa:recent-files',
   compare: 'vexa:compare',
   git: 'vexa:git',
-  terminal: 'vexa:terminal'
+  terminal: 'vexa:terminal',
+  defaultFolders: 'vexa:default-folders',
+  setDefaultFolders: 'vexa:set-default-folders'
 } as const
 
 /** One side of a compared item. */

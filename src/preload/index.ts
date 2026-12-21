@@ -240,7 +240,10 @@ const api = {
     /** Git state of a folder, or null when it isn't in a repository (or git isn't installed). */
     git: (dir: string): Promise<GitStatus | null> => ipcRenderer.invoke(VEXA_IPC.git, dir),
     /** Opens a terminal window in a folder. */
-    terminal: (dir: string): Promise<OpResult> => ipcRenderer.invoke(VEXA_IPC.terminal, dir)
+    terminal: (dir: string): Promise<OpResult> => ipcRenderer.invoke(VEXA_IPC.terminal, dir),
+    /** Whether folders and drives open in Vexa (and whether that can be changed here). */
+    defaultFolders: (): Promise<{ on: boolean; available: boolean }> => ipcRenderer.invoke(VEXA_IPC.defaultFolders),
+    setDefaultFolders: (on: boolean): Promise<{ ok: true } | { ok: false; error: string }> => ipcRenderer.invoke(VEXA_IPC.setDefaultFolders, on)
   },
   network: {
     /** search: also ask Windows for computers on the network (slow: the answer comes later in onChanged). */

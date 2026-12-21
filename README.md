@@ -257,6 +257,9 @@ Web links in a PDF open in Auralis.
 - **Folder colour** (right-click one or more folders) tints their icons. **Gallery** (third view button) shows big
   pictures without names; folders and other files keep theirs.
 - **Network** remembers the computers it found, so it opens at once and keeps looking in the background.
+- **Open folders in Vexa** (Settings → Files, installed app): folders and drives opened from the desktop or other apps
+  open in Vexa instead of Explorer, for your Windows account. Win+E and special folders (Control Panel, Recycle Bin)
+  stay with Explorer. Turning it off, or uninstalling Facet, gives folders back to Explorer.
 
 ## Zyvera, Lumora, Docura
 

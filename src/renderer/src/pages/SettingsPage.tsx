@@ -24,9 +24,9 @@ function Row({ label, hint, children }: { label: string; hint?: string; children
   )
 }
 
-function Toggle({ value, onChange, label }: { value: boolean; onChange(v: boolean): void; label: string }) {
+function Toggle({ value, onChange, label, disabled }: { value: boolean; onChange(v: boolean): void; label: string; disabled?: boolean }) {
   return (
-    <button role="switch" aria-checked={value} aria-label={label} className={`toggle${value ? ' on' : ''}`} onClick={() => onChange(!value)}>
+    <button role="switch" aria-checked={value} aria-label={label} disabled={disabled} className={`toggle${value ? ' on' : ''}`} onClick={() => onChange(!value)}>
       <span />
     </button>
   )
@@ -217,20 +217,53 @@ function EditorSettings() {
   )
 }
 
+/** "Open folders in Vexa": read from Windows each time, since that's where it lives. */
+function DefaultFolders() {
+  const [state, setState] = useState<{ on: boolean; available: boolean } | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  useEffect(() => {
+    let live = true
+    void window.facet.vexa.defaultFolders().then((s) => live && setState(s))
+    return () => {
+      live = false
+    }
+  }, [])
+  const change = async (on: boolean): Promise<void> => {
+    setBusy(true)
+    setError(null)
+    const r = await window.facet.vexa.setDefaultFolders(on)
+    if (!r.ok) setError(r.error)
+    setState(await window.facet.vexa.defaultFolders())
+    setBusy(false)
+  }
+  const hint = error
+    ? error
+    : state && !state.available
+      ? 'Works in the installed app.'
+      : 'Folders and drives you open from the desktop or other apps open in Vexa. Win+E and special folders like Control Panel stay with Explorer.'
+  return (
+    <Row label="Open folders in Vexa" hint={hint}>
+      <Toggle label="Open folders in Vexa" value={!!state?.on} disabled={busy || !state?.available} onChange={(v) => void change(v)} />
+    </Row>
+  )
+}
+
 function FilesSettings() {
   const settings = useStore((s) => s.settings)
   const update = useStore((s) => s.updateSettings)
   return (
     <section>
       <h2>Files</h2>
+      <DefaultFolders />
       <Row label="Show hidden files" hint="Files whose names start with a dot, and system files.">
         <Toggle label="Show hidden files" value={settings.filesShowHidden} onChange={(v) => update({ filesShowHidden: v })} />
       </Row>
       <Row label="View">
         <div className="segmented" role="radiogroup" aria-label="View">
-          {(['list', 'grid'] as const).map((v) => (
+          {(['list', 'grid', 'gallery'] as const).map((v) => (
             <button key={v} role="radio" aria-checked={settings.filesView === v} className={settings.filesView === v ? 'on' : ''} onClick={() => update({ filesView: v })}>
-              {v === 'list' ? 'Details' : 'Icons'}
+              {v === 'list' ? 'Details' : v === 'grid' ? 'Icons' : 'Gallery'}
             </button>
           ))}
         </div>

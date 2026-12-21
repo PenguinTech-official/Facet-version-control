@@ -8,6 +8,7 @@ import { promisify } from 'node:util'
 import type { OpResult } from '@shared/fs'
 import { VEXA_IPC, type GitStatus, type CompareResult, type CompareRow, type Clash, type ClashChoice, type DuplicateGroup, type DuplicateResult, type HashAlgorithm, type RecycledItem, type UsageNode, type UsageProgress } from '@shared/vexa'
 import { mappedDrivesFast } from './network'
+import { defaultFoldersState, setDefaultFolders } from './defaultFolders'
 import { iconChanged, iconsInFile, setShortcutIcon, shellIcon, shortcutInfo } from './shellIcons'
 import { uniqueTarget } from './paths'
 import { copyOrMove } from './transfer'
@@ -762,6 +763,8 @@ export function setupVexaTools(): void {
   })
   ipcMain.handle(VEXA_IPC.git, (_e, d: unknown) => (isPath(d) && /^[a-z]:[\\/]/i.test(d) ? gitStatus(d) : null))
   ipcMain.handle(VEXA_IPC.terminal, (_e, d: unknown) => (isPath(d) ? openTerminal(d) : fail('Invalid path')))
+  ipcMain.handle(VEXA_IPC.defaultFolders, () => defaultFoldersState())
+  ipcMain.handle(VEXA_IPC.setDefaultFolders, (_e, on: unknown) => setDefaultFolders(on === true))
   ipcMain.handle(VEXA_IPC.compare, (_e, a: unknown, b: unknown) => (isPath(a) && isPath(b) ? compareFolders(a, b) : { rows: [], more: false }))
   ipcMain.handle(VEXA_IPC.recentFiles, (_e, max: unknown) => recentFiles(Math.min(Math.max(1, Number(max) || 20), 60)))
   ipcMain.handle(VEXA_IPC.readBytes, async (_e, p: unknown, max: unknown) => {

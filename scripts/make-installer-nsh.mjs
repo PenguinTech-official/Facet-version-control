@@ -253,6 +253,13 @@ add('  ; Facet (the launcher) set to start with Windows')
 add(`  DeleteRegValue HKCU "Software\\Microsoft\\Windows\\CurrentVersion\\Run" "${INFO.hub.aumid}"`)
 add('  DeleteRegKey SHCTX "Software\\Facet"')
 for (const key of ['Directory', 'Directory\\Background', 'Drive']) add(`  DeleteRegKey SHCTX "Software\\Classes\\${key}\\shell\\FacetFiles"`)
+add('  ; "Open folders in Vexa" (Vexa settings): folders and drives go back to Explorer')
+for (const key of ['Directory', 'Drive']) {
+  add(`  ReadRegStr $0 HKCU "Software\\Classes\\${key}\\shell" ""`)
+  add('  ${If} $0 == "FacetFiles"')
+  add(`    DeleteRegValue HKCU "Software\\Classes\\${key}\\shell" ""`)
+  add('  ${EndIf}')
+}
 add("  System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'")
 add('  facet_uninstall_done:')
 add('!macroend')

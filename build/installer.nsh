@@ -1083,6 +1083,15 @@ FunctionEnd
   DeleteRegKey SHCTX "Software\Classes\Directory\shell\FacetFiles"
   DeleteRegKey SHCTX "Software\Classes\Directory\Background\shell\FacetFiles"
   DeleteRegKey SHCTX "Software\Classes\Drive\shell\FacetFiles"
+  ; "Open folders in Vexa" (Vexa settings): folders and drives go back to Explorer
+  ReadRegStr $0 HKCU "Software\Classes\Directory\shell" ""
+  ${If} $0 == "FacetFiles"
+    DeleteRegValue HKCU "Software\Classes\Directory\shell" ""
+  ${EndIf}
+  ReadRegStr $0 HKCU "Software\Classes\Drive\shell" ""
+  ${If} $0 == "FacetFiles"
+    DeleteRegValue HKCU "Software\Classes\Drive\shell" ""
+  ${EndIf}
   System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
   facet_uninstall_done:
 !macroend
