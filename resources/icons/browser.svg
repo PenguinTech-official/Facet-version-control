@@ -1,11 +1,1 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Facet">
-  <rect x="16" y="16" width="480" height="480" rx="112" fill="#12122A"/>
-  <g transform="translate(256 256) scale(3.1) translate(-50 -50)">
-    <polygon points="50,50 50,0 93.3,25" fill="#8B7BFF"/>
-    <polygon points="50,50 93.3,25 93.3,75" fill="#22D3EE"/>
-    <polygon points="50,50 93.3,75 50,100" fill="#0EA5E9"/>
-    <polygon points="50,50 50,100 6.7,75" fill="#4F46E5"/>
-    <polygon points="50,50 6.7,75 6.7,25" fill="#6D5BFF"/>
-    <polygon points="50,50 6.7,25 50,0" fill="#A855F7"/>
-  </g>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Auralis"><defs><linearGradient id="g" gradientUnits="userSpaceOnUse" x1="10" y1="92" x2="90" y2="8"><stop offset="0" stop-color="#34D399"/><stop offset=".38" stop-color="#22D3EE"/><stop offset=".68" stop-color="#818CF8"/><stop offset="1" stop-color="#C084FC"/></linearGradient></defs><rect x="16" y="16" width="480" height="480" rx="112" fill="#12122A"/><g transform="translate(106 106) scale(3)"><g transform="rotate(-20 50 50)" fill="none" stroke="url(#g)"><circle cx="50" cy="50" r="45" stroke-width="5"/><path d="M50 5V95M5 50H95" stroke-width="3.4"/><ellipse cx="50" cy="50" rx="17" ry="45" stroke-width="3.4"/><ellipse cx="50" cy="50" rx="34" ry="45" stroke-width="3.4"/><path d="M11 27.5Q50 35 89 27.5M11 72.5Q50 65 89 72.5" stroke-width="3.4"/></g></g></svg>

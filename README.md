@@ -15,7 +15,7 @@ Eight separate apps that install together and share one runtime, plus **Facet**,
 | **Facet** | Launcher: opens the apps and recent files from the tray or a shortcut |
 
 Since 0.3 the apps go by their own names ("Auralis", not "Facet Auralis"); an upgrade replaces the old shortcuts.
-Vexa, the file manager, was removed in 0.3: an upgrade takes away its shortcuts and its "Open in Vexa" menu entries.
+Vexa, the file manager, was removed in 0.3: an upgrade takes away its shortcuts, its "Open in Vexa" menu entries and its data (`%APPDATA%\Facet\files`).
 
 Each app has its own Start-menu shortcut, taskbar button, icon, window and data folder
 (`%APPDATA%\Facet\<id>`). Appearance settings are shared, so a theme change applies to all of them.

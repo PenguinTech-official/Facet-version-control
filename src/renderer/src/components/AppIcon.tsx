@@ -1,15 +1,8 @@
+import { useId } from 'react'
 import type { AppId } from '@shared/types'
 
 /** The app icons, drawn inline (same shapes as resources/icons/*.svg). */
-const SHAPES: Record<AppId, [string, string][]> = {
-  browser: [
-    ['50,50 50,0 93.3,25', '#8B7BFF'],
-    ['50,50 93.3,25 93.3,75', '#22D3EE'],
-    ['50,50 93.3,75 50,100', '#0EA5E9'],
-    ['50,50 50,100 6.7,75', '#4F46E5'],
-    ['50,50 6.7,75 6.7,25', '#6D5BFF'],
-    ['50,50 6.7,25 50,0', '#A855F7']
-  ],
+const SHAPES: Record<Exclude<AppId, 'browser'>, [string, string][]> = {
   player: [
     ['22,8 98,50 49,50', '#67E8F9'],
     ['98,50 22,92 49,50', '#0891B2'],
@@ -72,8 +65,39 @@ const SHAPES: Record<AppId, [string, string][]> = {
 }
 
 /** `tile` draws the dark rounded square behind the shape, like the real app icon. */
+/** Auralis: a wireframe earth in aurora colours. Small sizes get fewer, thicker lines (as in the .ico). */
+function Earth({ small }: { small: boolean }) {
+  const id = useId()
+  return (
+    <>
+      <linearGradient id={id} gradientUnits="userSpaceOnUse" x1="10" y1="92" x2="90" y2="8">
+        <stop offset="0" stopColor="#34D399" />
+        <stop offset=".38" stopColor="#22D3EE" />
+        <stop offset=".68" stopColor="#818CF8" />
+        <stop offset="1" stopColor="#C084FC" />
+      </linearGradient>
+      <g transform="rotate(-20 50 50)" fill="none" stroke={`url(#${id})`} strokeWidth={small ? 8 : 3.4}>
+        {small ? (
+          <>
+            <circle cx="50" cy="50" r="44" />
+            <ellipse cx="50" cy="50" rx="19" ry="44" />
+            <path d="M6 50H94" />
+          </>
+        ) : (
+          <>
+            <circle cx="50" cy="50" r="45" strokeWidth="5" />
+            <path d="M50 5V95M5 50H95M11 27.5Q50 35 89 27.5M11 72.5Q50 65 89 72.5" />
+            <ellipse cx="50" cy="50" rx="17" ry="45" />
+            <ellipse cx="50" cy="50" rx="34" ry="45" />
+          </>
+        )}
+      </g>
+    </>
+  )
+}
+
 export function AppIcon({ app, size = 20, tile = false, className }: { app: AppId; size?: number; tile?: boolean; className?: string }) {
-  const shapes = SHAPES[app].map(([points, fill]) => <polygon key={points} points={points} fill={fill} />)
+  const shapes = app === 'browser' ? <Earth small={size < 30} /> : SHAPES[app].map(([points, fill]) => <polygon key={points} points={points} fill={fill} />)
   if (!tile) {
     return (
       <svg width={size} height={size} viewBox="0 0 100 100" className={className} aria-hidden="true">

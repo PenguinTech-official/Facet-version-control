@@ -220,6 +220,8 @@ for (const lnk of ['Vexa', 'Facet Vexa']) {
   add(`  Delete "$SMPROGRAMS\\Facet\\${lnk}.lnk"`)
   add(`  Delete "$DESKTOP\\${lnk}.lnk"`)
 }
+add("  ; Vexa's own data (settings, tags, saved searches, search index, caches): nothing else uses this folder")
+add('  RMDir /r "$APPDATA\\Facet\\files"')
 add('  DeleteRegKey SHCTX "Software\\Facet\\files"')
 add(`  DeleteRegValue SHCTX "${SHORTCUT_KEY}" "files"`)
 add()

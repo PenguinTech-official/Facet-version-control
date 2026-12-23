@@ -1,7 +1,7 @@
 // Renders every resources/icons/*.svg to a 512px .png and a multi-size .ico next to it.
 // Run with: npm run icons (or npm run icons -- hub for one)
 const { app, BrowserWindow } = require('electron')
-const { readFileSync, readdirSync, writeFileSync } = require('node:fs')
+const { existsSync, readFileSync, readdirSync, writeFileSync } = require('node:fs')
 const { join } = require('node:path')
 
 const dir = join(__dirname, '..', 'resources', 'icons')
@@ -27,20 +27,27 @@ function buildIco(pngs) {
   return Buffer.concat([header, ...pngs.map((p) => p.data)])
 }
 
+async function render(win, file) {
+  const svg = readFileSync(file, 'utf8').replace('<svg ', `<svg width="${SIZE}" height="${SIZE}" `)
+  await win.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(`<html><body style="margin:0;background:transparent;overflow:hidden">${svg}</body></html>`))
+  await new Promise((r) => setTimeout(r, 250))
+  const image = await win.capturePage()
+  return image.getSize().width === SIZE ? image : image.resize({ width: SIZE, height: SIZE, quality: 'best' })
+}
+
 app.disableHardwareAcceleration()
 app.whenReady().then(async () => {
   const win = new BrowserWindow({ width: SIZE, height: SIZE, show: false, frame: false, transparent: true, useContentSize: true, webPreferences: { offscreen: true } })
   // `npm run icons -- hub` renders only the icons named; with no names, all of them.
   const only = process.argv.slice(2).filter((a) => !a.startsWith('-') && !a.endsWith('.cjs') && !a.endsWith('.js') && !/[\\/]/.test(a))
-  for (const file of readdirSync(dir).filter((f) => f.endsWith('.svg') && (!only.length || only.includes(f.replace(/\.svg$/, ''))))) {
-    const svg = readFileSync(join(dir, file), 'utf8').replace('<svg ', `<svg width="${SIZE}" height="${SIZE}" `)
-    await win.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(`<html><body style="margin:0;background:transparent;overflow:hidden">${svg}</body></html>`))
-    await new Promise((r) => setTimeout(r, 250))
-    let image = await win.capturePage()
-    if (image.getSize().width !== SIZE) image = image.resize({ width: SIZE, height: SIZE, quality: 'best' })
+  for (const file of readdirSync(dir).filter((f) => f.endsWith('.svg') && !f.endsWith('-small.svg') && (!only.length || only.includes(f.replace(/\.svg$/, ''))))) {
+    const image = await render(win, join(dir, file))
+    // "name-small.svg": a simpler drawing for the small sizes, where fine lines blur.
+    const smallFile = join(dir, file.replace('.svg', '-small.svg'))
+    const small = existsSync(smallFile) ? await render(win, smallFile) : image
     const base = join(dir, file.replace(/\.svg$/, ''))
     writeFileSync(base + '.png', image.toPNG())
-    const pngs = [16, 24, 32, 48, 64, 128, 256].map((size) => ({ size, data: image.resize({ width: size, height: size, quality: 'best' }).toPNG() }))
+    const pngs = [16, 24, 32, 48, 64, 128, 256].map((size) => ({ size, data: (size <= 32 ? small : image).resize({ width: size, height: size, quality: 'best' }).toPNG() }))
     writeFileSync(base + '.ico', buildIco(pngs))
     console.log('Wrote', base + '.png/.ico')
   }

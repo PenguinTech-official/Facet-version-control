@@ -812,6 +812,8 @@ FunctionEnd
   Delete "$DESKTOP\Vexa.lnk"
   Delete "$SMPROGRAMS\Facet\Facet Vexa.lnk"
   Delete "$DESKTOP\Facet Vexa.lnk"
+  ; Vexa's own data (settings, tags, saved searches, search index, caches): nothing else uses this folder
+  RMDir /r "$APPDATA\Facet\files"
   DeleteRegKey SHCTX "Software\Facet\files"
   DeleteRegValue SHCTX "Software\Facet\Shortcuts" "files"
 
