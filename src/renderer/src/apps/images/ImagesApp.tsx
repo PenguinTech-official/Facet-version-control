@@ -1,23 +1,23 @@
 import { useCallback, useEffect, useState } from 'react'
-import { FolderOpen, ImagePlus } from 'lucide-react'
+import { ImagePlus } from 'lucide-react'
 import type { FileEntry } from '@shared/fs'
 import { IMAGE_EXTS, isImage } from '@shared/media'
 import { APPS } from '@shared/types'
 import { AppIcon } from '../../components/AppIcon'
 import { TitleBar } from '../../components/TitleBar'
 import { useStore } from '../../store'
-import { ImageViewer } from '../files/ImageViewer'
+import { ImageViewer } from './ImageViewer'
 
 /**
  * Lumora, the image viewer: one image fills the window, and the arrows (or the filmstrip) go through the other
- * images in its folder. Vexa opens images inside itself; Lumora is what Windows opens them with.
+ * images in its folder. Lumora is what Windows opens them with.
  */
 
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
 const dirOf = (p: string): string => p.replace(/[\\/][^\\/]*$/, '') || p
 const nameOf = (p: string): string => p.split(/[\\/]/).pop() ?? p
 
-/** Every image in the file's folder (sorted like Vexa), and where the file is among them. */
+/** Every image in the file's folder (sorted by name), and where the file is among them. */
 async function folderImages(file: string): Promise<{ list: FileEntry[]; index: number }> {
   const res = await window.facet.fs.list(dirOf(file), true)
   const list = res.entries.filter((e) => !e.isDir && isImage(e.path)).sort((a, b) => collator.compare(a.name, b.name))
@@ -110,9 +110,6 @@ export default function ImagesApp() {
             <div className="app-welcome-actions">
               <button className="btn primary" onClick={pick}>
                 <ImagePlus size={15} /> Open image
-              </button>
-              <button className="btn" onClick={() => window.facet.openApp('files', [launch.files[0] ? dirOf(launch.files[0]) : ''].filter(Boolean))}>
-                <FolderOpen size={15} /> Browse in {APPS.files.short}
               </button>
             </div>
             {notice && <p className="field-error">{notice}</p>}

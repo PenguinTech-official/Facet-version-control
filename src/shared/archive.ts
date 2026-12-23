@@ -1,7 +1,7 @@
-/** Archives (ZIP, 7z, RAR, TAR, ...) for Vexa: shared between the main process and the UI. */
+/** Archives (ZIP, 7z, RAR, TAR, ...) for Zyvera: shared between the main process and the UI. */
 
 /**
- * Files Vexa opens like folders. 7-Zip reads many more, but these are the ones people mean by
+ * Files Zyvera opens like folders. 7-Zip reads many more, but these are the ones people mean by
  * "an archive" (an .exe, .msi or .docx is technically one too, but should open normally).
  */
 export const ARCHIVE_EXTS = [
@@ -11,10 +11,10 @@ export const ARCHIVE_EXTS = [
   '001' // split archives: x.7z.001, x.zip.001
 ]
 
-/** .tar.gz and friends: a compressed file that holds one .tar. Vexa shows the files inside the .tar directly. */
+/** .tar.gz and friends: a compressed file that holds one .tar. Zyvera shows the files inside the .tar directly. */
 export const COMPOUND_TAR = /\.(tar\.(gz|bz2|xz|zst|lzma|z)|tgz|tbz2?|txz|tzst|taz)$/i
 
-/** Archives Vexa can change (add, delete, rename, new folder). 7-Zip can't write RAR, ISO and the rest. */
+/** Archives Zyvera can change (add, delete, rename, new folder). 7-Zip can't write RAR, ISO and the rest. */
 export const EDITABLE_EXTS = ['zip', '7z', 'tar', 'wim']
 
 export function isArchiveName(name: string): boolean {
@@ -22,7 +22,7 @@ export function isArchiveName(name: string): boolean {
   return i > 0 && ARCHIVE_EXTS.includes(name.slice(i + 1).toLowerCase())
 }
 
-/** Formats Vexa can create. */
+/** Formats Zyvera can create. */
 export type ArchiveFormat = 'zip' | '7z' | 'rar' | 'tar' | 'tar.gz' | 'tar.xz' | 'tar.bz2' | 'gz' | 'xz' | 'bz2'
 
 export interface FormatInfo {
@@ -113,7 +113,7 @@ export const ARCHIVE_IPC = {
   test: 'archive:test',
   unlock: 'archive:unlock',
   cancel: 'archive:cancel',
-  /** Programs Vexa can use: { winrar: true } when WinRAR is installed. */
+  /** Programs Zyvera can use: { winrar: true } when WinRAR is installed. */
   tools: 'archive:tools',
   progress: 'archive:progress'
 } as const

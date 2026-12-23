@@ -39,7 +39,7 @@ export function useShortcuts(): void {
         if (ctrl && ((key === 'k' && !inCode && !e.shiftKey) || (e.shiftKey && key === 'p'))) s.setPalette(!s.paletteOpen)
         else if (ctrl && key === ',') s.setSettingsOpen(!s.settingsOpen)
         else if (key === 'escape' && s.settingsOpen) s.setSettingsOpen(false)
-        else if (ctrl && !e.shiftKey && key === 'n' && (s.launch.app === 'browser' || s.launch.app === 'files')) window.facet.openWindow()
+        else if (ctrl && !e.shiftKey && key === 'n' && s.launch.app === 'browser') window.facet.openWindow()
         else if ((ctrl && e.shiftKey && key === 'i') || key === 'f12') window.facet.windowControl('toggle-devtools')
         else handled = false
       }

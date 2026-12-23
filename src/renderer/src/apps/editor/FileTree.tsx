@@ -2,8 +2,7 @@ import type React from 'react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ChevronDown, ChevronRight, Copy, FilePlus, FolderOpen, FolderPlus, Pencil, RotateCw, SquareTerminal, Trash2, type LucideIcon } from 'lucide-react'
 import type { FileEntry } from '@shared/fs'
-import { APPS } from '@shared/types'
-import { KIND_COLOR, KIND_ICON, kindOf } from '../files/fileTypes'
+import { KIND_COLOR, KIND_ICON, kindOf } from '../../components/fileTypes'
 import { baseName, openFile } from './documents'
 import { ask } from './dialog'
 import { useEditor } from './editorStore'
@@ -181,7 +180,7 @@ export function FileTree({ onTerminal, notify }: { onTerminal(cwd: string): void
             ] as Item[])
           : []),
         ['Open in terminal', SquareTerminal, () => onTerminal(m.dir)],
-        [`Show in ${APPS.files.short}`, FolderOpen, () => window.facet.openApp('files', [m.dir])],
+        ['Show in Explorer', FolderOpen, () => (m.entry ? window.facet.fs.showInFolder(m.entry.path) : void window.facet.fs.open(m.dir))],
         ['Refresh', RotateCw, () => load(m.dir)]
       ]
     : []

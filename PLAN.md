@@ -272,6 +272,19 @@ Measured with a 20,200-item folder:
 - Development: FACET_DEV_APPDATA (unpackaged builds only) moves every Facet folder, so test runs don't touch the
   real profile or its single-instance lock.
 
+### Vexa removed, Zyvera rebuilt (23 Dec 2026)
+- Vexa (the file manager) is gone from Facet at the user's request: app id "files", its window, icons, settings,
+  search and content search, network page, git, tags, shell-icon helper, Office and 3D previews (three.js uninstalled).
+  Sections above about Vexa are history. "Show in folder" in the other apps opens Explorer (fs.showInFolder). The
+  installer removes what earlier versions added for it (shortcuts, FacetFiles verbs, the folder default).
+- Zyvera has its own window (apps/archiver/ArchiverApp.tsx, layout A: folder tree + table) instead of Vexa's pane.
+  Dragging out extracts to the temporary folder first, then starts Windows' drag; it isn't started if the button was
+  released meanwhile (Windows would drop at once). The whole window takes drops.
+- ZIPs whose names use "\" (Windows PowerShell's Compress-Archive) list but failed to extract: 7-Zip here is a Unix
+  build and treats it as a letter. backslashNames() makes the folders first and asks for the names as stored; it
+  refuses "..\" names, which 7-Zip's own check misses.
+- Testing drags with computer use: the Claude window can sit on top, hidden from screenshots, and take the drop.
+
 ### Version 0.2.0 ✅ (13 Dec 2026)
 Each step was shown as a mockup first and built after the user picked an option.
 1. **Vexa interface**: a progress panel above the status bar (option A) for copy, move, Recycle Bin and archive jobs

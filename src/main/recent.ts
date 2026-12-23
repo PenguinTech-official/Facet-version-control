@@ -50,7 +50,7 @@ export function addRecent(path: string, id: AppId = me): void {
   const full = resolve(path)
   const list = read().filter((r) => !(r.app === id && same(r.path, full)))
   list.unshift({ app: id, path: full, at: Date.now() })
-  // At most PER_APP for each app (a lot of folders in Vexa shouldn't push out everything else), TOTAL in all.
+  // At most PER_APP for each app (a lot of files in one app shouldn't push out everything else), TOTAL in all.
   const count = new Map<AppId, number>()
   const kept = list.filter((r) => {
     const n = (count.get(r.app) ?? 0) + 1

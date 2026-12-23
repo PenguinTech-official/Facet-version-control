@@ -1,17 +1,17 @@
 import type { SearchEngineId } from './browser'
 
 /** Facet is a family of separate apps that share one install. */
-export type AppId = 'browser' | 'player' | 'editor' | 'files' | 'archiver' | 'images' | 'pdf' | 'music' | 'mail' | 'hub'
+export type AppId = 'browser' | 'player' | 'editor' | 'archiver' | 'images' | 'pdf' | 'music' | 'mail' | 'hub'
 /** @deprecated old name, same thing */
 export type ModuleId = AppId
 
-export const APP_IDS: readonly AppId[] = ['browser', 'player', 'files', 'editor', 'music', 'mail', 'images', 'pdf', 'archiver', 'hub']
-/** The nine apps, without the Hub (Facet's launcher). */
+export const APP_IDS: readonly AppId[] = ['browser', 'player', 'editor', 'music', 'mail', 'images', 'pdf', 'archiver', 'hub']
+/** The eight apps, without the Hub (Facet's launcher). */
 export const SUITE_APPS: readonly AppId[] = APP_IDS.filter((id) => id !== 'hub')
 export const MODULE_IDS = APP_IDS
 
 /** The app names also work as ids on the command line: --app=veyra is --app=player. */
-export const APP_ALIASES: Record<string, AppId> = { auralis: 'browser', veyra: 'player', vexa: 'files', devora: 'editor', zyvera: 'archiver', lumora: 'images', docura: 'pdf', sonora: 'music', elaris: 'mail', facet: 'hub' }
+export const APP_ALIASES: Record<string, AppId> = { auralis: 'browser', veyra: 'player', devora: 'editor', zyvera: 'archiver', lumora: 'images', docura: 'pdf', sonora: 'music', elaris: 'mail', facet: 'hub' }
 
 /** Turns an id or an app name ("Veyra", "player") into an app id. */
 export function toAppId(value: unknown): AppId | null {
@@ -42,7 +42,6 @@ export interface AppInfo {
 export const APPS: Record<AppId, AppInfo> = {
   browser: { id: 'browser', name: 'Auralis', short: 'Auralis', kind: 'Browser', aumid: 'app.facet.browser', tagline: 'Private browsing with a built-in adblocker', color: '#8B7BFF' },
   player: { id: 'player', name: 'Veyra', short: 'Veyra', kind: 'Video player', aumid: 'app.facet.player', tagline: 'Video and audio in almost any format', color: '#22D3EE' },
-  files: { id: 'files', name: 'Vexa', short: 'Vexa', kind: 'File manager', aumid: 'app.facet.files', tagline: 'Browse, preview and manage your files', color: '#F59E0B' },
   editor: { id: 'editor', name: 'Devora', short: 'Devora', kind: 'Code editor', aumid: 'app.facet.editor', tagline: 'Code editor with a terminal and Markdown preview', color: '#0EA5E9' },
   images: { id: 'images', name: 'Lumora', short: 'Lumora', kind: 'Image viewer', aumid: 'app.facet.images', tagline: 'Photos and images, with zoom and slideshow', color: '#10B981' },
   pdf: { id: 'pdf', name: 'Docura', short: 'Docura', kind: 'PDF viewer', aumid: 'app.facet.pdf', tagline: 'Read, search and print PDFs', color: '#F43F5E' },
@@ -106,8 +105,6 @@ export interface Settings {
   playerAutoSubtitles: boolean
 
   // ----- Files -----
-  filesShowHidden: boolean
-  filesView: 'list' | 'grid' | 'gallery'
 
   // ----- Editor -----
   editorFontSize: number
@@ -152,8 +149,6 @@ export const DEFAULT_SETTINGS: Settings = {
   playerResume: true,
   playerVolume: 1,
   playerAutoSubtitles: true,
-  filesShowHidden: false,
-  filesView: 'list',
   editorFontSize: 14,
   editorTabSize: 2,
   editorWordWrap: false,

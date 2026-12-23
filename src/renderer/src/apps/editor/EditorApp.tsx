@@ -342,7 +342,7 @@ export default function EditorApp() {
       { id: 'format', label: 'Format document', group: 'Edit', icon: Type, shortcut: 'Shift Alt F', run: () => run('editor.action.formatDocument') },
       { id: 'monaco-commands', label: 'All editor commands…', group: 'Edit', icon: Keyboard, shortcut: 'F1', run: () => run('editor.action.quickCommand') },
       { id: 'goto-line', label: 'Go to line…', group: 'Edit', icon: Search, shortcut: 'Ctrl G', run: () => run('editor.action.gotoLine') },
-      ...(root ? [{ id: 'reveal', label: `Show folder in ${APPS.files.short}`, group: 'File', icon: FolderOpen, run: () => window.facet.openApp('files', [root]) }] : []),
+      ...(root ? [{ id: 'reveal', label: 'Show folder in Explorer', group: 'File', icon: FolderOpen, run: () => void window.facet.fs.open(root) }] : []),
       ...recents.folders.slice(0, 8).map((f) => ({ id: `recent-${f}`, label: `Open recent: ${f}`, group: 'Recent folders', icon: FolderOpen, run: () => openFolder(f) }))
     ])
     // eslint-disable-next-line react-hooks/exhaustive-deps

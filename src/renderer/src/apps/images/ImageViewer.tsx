@@ -42,7 +42,7 @@ interface Props {
   onOpenDefault(e: FileEntry): void
   /** Moves the image to the Recycle Bin (not inside archives); permanently = Shift was held and the user confirmed. */
   onDelete?(e: FileEntry, permanently: boolean): void
-  /** Inside Vexa: opens the image in Lumora, the image viewer app. */
+  /** Opens the image in Lumora, the image viewer app. */
   onPopOut?(e: FileEntry): void
   /** Lumora: the viewer is the whole window (no "back to the folder", Esc only leaves full screen). */
   standalone?: boolean
@@ -362,7 +362,7 @@ export function ImageViewer({ images, index, resolve, inArchive, onIndex, onClos
         {failed ? (
           <div className="iv-failed">
             <ImageOff size={40} />
-            <p>{standalone ? APPS.images.short : APPS.files.short} can't show this image.</p>
+            <p>{APPS.images.short} can't show this image.</p>
             <button className="btn" onClick={() => onOpenDefault(entry)}>
               <SquareArrowOutUpRight size={14} /> {standalone ? 'Open with another app' : 'Open with default app'}
             </button>

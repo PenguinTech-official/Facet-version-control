@@ -317,7 +317,7 @@ async function handle(request: Request): Promise<Response> {
       }
 
       case 'thumb': {
-        // Up to 2560: Vexa's image viewer shows TIFF and HEIC through Windows' decoders this way.
+        // Up to 2560: Lumora shows TIFF and HEIC through Windows' decoders this way.
         const size = Math.min(2560, Math.max(16, Number(url.searchParams.get('s')) || 128))
         const png = await thumbnail(path, size)
         if (!png) return new Response('No thumbnail', { status: 404 })

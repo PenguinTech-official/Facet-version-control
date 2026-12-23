@@ -32,7 +32,7 @@ function useCommands(): Command[] {
   return useMemo(() => {
     const s = useStore.getState()
     const cmds: Command[] = [...appCommands]
-    if (launch.app === 'browser' || launch.app === 'files') {
+    if (launch.app === 'browser') {
       cmds.push({ id: 'new-window', label: 'New window', group: 'Window', icon: AppWindow, shortcut: 'Ctrl N', run: () => window.facet.openWindow() })
     }
     for (const id of SUITE_APPS) {

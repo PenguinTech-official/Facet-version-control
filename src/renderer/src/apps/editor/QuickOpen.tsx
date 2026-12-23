@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { File, Search } from 'lucide-react'
-import { KIND_COLOR, KIND_ICON, kindOf } from '../files/fileTypes'
+import { KIND_COLOR, KIND_ICON, kindOf } from '../../components/fileTypes'
 import { baseName, openFile } from './documents'
 import { useEditor } from './editorStore'
 

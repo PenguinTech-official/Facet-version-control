@@ -12,7 +12,7 @@ import { createRar, findRar } from './winrar'
 import { uniqueName, uniqueTarget, validName } from './paths'
 
 /**
- * Archives in Vexa. A path inside an archive looks like any other path ("D:\x.zip\folder\file.txt"):
+ * Archives in Zyvera. A path inside an archive looks like any other path ("D:\x.zip\folder\file.txt"):
  * the part up to the archive file is real, the rest is looked up in the archive's index.
  * 7-Zip itself runs in a utility process (archiveWorker.ts).
  */
@@ -137,13 +137,13 @@ function errorOf(r: Done, archive?: string): string | null {
   if (/errno=51\b|No space left/i.test(t)) return "There isn't enough free space on the drive."
   if (/errno=(2|63)\b|Permission denied|Operation not permitted/i.test(t)) return "You don't have permission to write there."
   if (/errno=44\b|No such file/i.test(t)) return "A file couldn't be found. Was it moved or deleted?"
-  if (/Can ?not open (the )?file as archive|is not archive/i.test(t)) return "This file isn't an archive Vexa can read, or it's damaged."
-  if (/Unsupported (Method|compression)/i.test(t)) return "This archive uses a compression method Vexa can't read."
+  if (/Can ?not open (the )?file as archive|is not archive/i.test(t)) return "This file isn't an archive Zyvera can read, or it's damaged."
+  if (/Unsupported (Method|compression)/i.test(t)) return "This archive uses a compression method Zyvera can't read."
   if (/Data Error|CRC Failed|Headers Error|Unexpected end|There are data after the end/i.test(t)) return 'This archive is damaged.'
-  if (/can ?not update|Not implemented/i.test(t)) return "Vexa can't change this kind of archive."
+  if (/can ?not update|Not implemented/i.test(t)) return "Zyvera can't change this kind of archive."
   const line = t.split('\n').find((l) => /ERROR/.test(l))
   if (line) return line.replace(/^.*?ERROR:?\s*/, '').trim() || 'The archive tool reported an error.'
-  if (r.crashed) return "Vexa couldn't read this archive. It may be damaged or password-protected."
+  if (r.crashed) return "Zyvera couldn't read this archive. It may be damaged or password-protected."
   return null
 }
 
@@ -169,7 +169,7 @@ const message = (err: unknown): string => (err instanceof Error ? err.message : 
 let tempDir = ''
 const tempRoot = (): string => {
   if (!tempDir) {
-    // Windows may report the short 8.3 form (C:\Users\PENGUI~1\...), which would show in Vexa's path bar.
+    // Windows may report the short 8.3 form (C:\Users\PENGUI~1\...), which would show in Zyvera's address bar.
     let base = app.getPath('temp')
     try {
       base = realpathSync.native(base)
@@ -453,7 +453,7 @@ export async function archiveFolderExists(p: string): Promise<boolean> {
 const ok = (paths: string[] = []): OpResult => ({ ok: true, paths })
 const fail = (err: unknown): OpResult =>
   err instanceof PasswordError ? { ok: false, error: err.message, needsPassword: err.archive } : { ok: false, error: message(err) }
-const READ_ONLY = "Vexa can't change this kind of archive (only ZIP, 7z, TAR and WIM). Extract the files first."
+const READ_ONLY = "Zyvera can't change this kind of archive (only ZIP, 7z, TAR and WIM). Extract the files first."
 
 /** Items from one archive -> the archive, its index and the items' paths inside it. */
 async function resolveItems(items: string[], sender?: WebContents): Promise<{ archive: string; idx: ArchiveIndex; inners: string[] }> {
@@ -468,6 +468,29 @@ async function resolveItems(items: string[], sender?: WebContents): Promise<{ ar
 
 // ---------- extracting ----------
 
+/**
+ * Some ZIPs (Windows PowerShell's Compress-Archive, old .NET) separate folders with "\". Our 7-Zip is a Unix build, where
+ * that's an ordinary letter: it would write "docs\notes.md" without making "docs" first, and wouldn't notice "..\".
+ * Makes the folders in dest, and returns what to ask 7-Zip for: the names as stored (null: nothing special to do).
+ * inners: the items wanted, or null for everything.
+ */
+async function backslashNames(idx: ArchiveIndex, dest: string, inners: string[] | null): Promise<string[] | null> {
+  if (!idx.items.some((i) => i.path.includes('\\'))) return null
+  const wanted = inners?.map(innerKey)
+  const names: string[] = []
+  for (const i of idx.items) {
+    const key = innerKey(i.path)
+    if (wanted && !wanted.some((w) => key === w || key.startsWith(w + '\\'))) continue
+    if (i.path.includes('\\') && (/(^|[\\/])\.\.([\\/]|$)/.test(i.path) || /^([\\/]|[a-z]:)/i.test(i.path))) {
+      throw new Error("This archive holds a file that would be written outside the folder you're extracting to, so it wasn't extracted.")
+    }
+    const parts = partsOf(i.path)
+    await mkdir(join(dest, ...(i.isDir ? parts : parts.slice(0, -1))), { recursive: true })
+    if (!i.isDir) names.push(i.path)
+  }
+  return names
+}
+
 /** Copies items out of an archive into a folder ("name (2)" if taken), like pasting them there. */
 async function extractItems(sender: WebContents, items: string[], dest: string): Promise<OpResult> {
   if (await splitArchivePath(dest)) return fail("Can't extract into an archive. Pick a folder.")
@@ -478,14 +501,17 @@ async function extractItems(sender: WebContents, items: string[], dest: string):
     // 7-Zip recreates the folders inside the archive, so extract next to the destination and move the items up.
     staging = join(dest, `.facet-extract-${randomBytes(4).toString('hex')}`)
     await mkdir(staging)
-    await checkWrite(
-      await run(['x', '-y', '-spd', '-sccUTF-8', '-bso0', '-bsp1', readPw(archive), { p: idx.source }, { p: staging, prefix: '-o' }, '--', ...inners.map(archiveName)], {
-        sender,
-        label: 'Extracting'
-      }),
-      dest,
-      archive
-    )
+    const names = (await backslashNames(idx, staging, inners)) ?? inners.map(archiveName)
+    // No names would mean "everything" to 7-Zip: only empty folders were picked, and those are made already.
+    if (names.length)
+      await checkWrite(
+        await run(['x', '-y', '-spd', '-sccUTF-8', '-bso0', '-bsp1', readPw(archive), { p: idx.source }, { p: staging, prefix: '-o' }, '--', ...names], {
+          sender,
+          label: 'Extracting'
+        }),
+        dest,
+        archive
+      )
     const done: string[] = []
     for (const inner of inners) {
       const target = uniqueTarget(dest, basename(inner))
@@ -508,6 +534,7 @@ async function extractAll(sender: WebContents, archive: string, destDir?: string
   try {
     const idx = await getIndex(archive, sender)
     await mkdir(target)
+    await backslashNames(idx, target, null)
     await checkWrite(await run(['x', '-y', '-sccUTF-8', '-bso0', '-bsp1', readPw(archive), { p: idx.source }, { p: target, prefix: '-o' }], { sender, label: 'Extracting' }), target, archive)
     return ok([target])
   } catch (err) {
@@ -525,11 +552,13 @@ async function openItem(sender: WebContents, item: string): Promise<OpResult> {
     if (existsSync(out)) return ok([out])
     await mkdir(dir, { recursive: true })
     try {
-      await checkWrite(
-        await run(['x', '-y', '-spd', '-sccUTF-8', '-bso0', '-bsp1', readPw(archive), { p: idx.source }, { p: dir, prefix: '-o' }, '--', archiveName(inners[0])], { sender, label: 'Opening' }),
-        dir,
-        archive
-      )
+      const names = (await backslashNames(idx, dir, inners)) ?? [archiveName(inners[0])]
+      if (names.length)
+        await checkWrite(
+          await run(['x', '-y', '-spd', '-sccUTF-8', '-bso0', '-bsp1', readPw(archive), { p: idx.source }, { p: dir, prefix: '-o' }, '--', ...names], { sender, label: 'Opening' }),
+          dir,
+          archive
+        )
     } catch (err) {
       await rm(dir, { recursive: true, force: true }).catch(() => undefined)
       throw err

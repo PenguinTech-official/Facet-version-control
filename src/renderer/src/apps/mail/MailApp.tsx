@@ -352,7 +352,7 @@ export default function MailApp() {
     },
     [accountId, account?.signatureNew]
   )
-  // Files sent from Vexa's Share menu: a new message with them attached.
+  // Files sent to Elaris (on its command line): a new message with them attached.
   const openWithFiles = useCallback(
     (files: string[]) => {
       const link = files.find((f) => /^mailto:/i.test(f))

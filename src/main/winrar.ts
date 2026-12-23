@@ -8,7 +8,7 @@ import { startJob } from './jobs'
 
 /**
  * RAR archives are made by WinRAR's own console tool, Rar.exe (RAR is a closed format: 7-Zip and every other free
- * tool can only read it). Vexa offers RAR only when WinRAR is installed, and finds it the way its installer
+ * tool can only read it). Zyvera offers RAR only when WinRAR is installed, and finds it the way its installer
  * registers it, then in the usual folders.
  */
 

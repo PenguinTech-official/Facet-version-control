@@ -11,7 +11,6 @@ import { useStore } from './store'
 const APP_UI: Record<AppId, React.LazyExoticComponent<() => React.JSX.Element>> = {
   browser: lazy(() => import('./apps/browser/BrowserApp')),
   player: lazy(() => import('./apps/player/PlayerApp')),
-  files: lazy(() => import('./apps/files/FilesApp')),
   editor: lazy(() => import('./apps/editor/EditorApp')),
   images: lazy(() => import('./apps/images/ImagesApp')),
   pdf: lazy(() => import('./apps/pdf/PdfApp')),

@@ -23,19 +23,18 @@ const info = APPS[appId]
 const SIZES: Record<AppId, [number, number]> = {
   browser: [1280, 820],
   player: [1024, 640],
-  files: [1100, 720],
   editor: [1200, 800],
   images: [1100, 760],
   pdf: [1000, 900],
-  archiver: [960, 640],
+  archiver: [1100, 720],
   music: [1060, 700],
   mail: [1240, 800],
   hub: [720, 680] // the Hub's settings window (its flyout is sized in hub.ts)
 }
 /** Apps that keep one window and open new files in it (the others open a new window per launch). */
 const SINGLE_WINDOW = new Set<AppId>(['player', 'images', 'music', 'mail'])
-/** Apps that show PDFs with Chromium's built-in viewer (Vexa's viewer, Docura, files inside Zyvera's archives). */
-const PDF_APPS = new Set<AppId>(['files', 'pdf', 'archiver'])
+/** Apps that show PDFs with Chromium's built-in viewer (Docura). */
+const PDF_APPS = new Set<AppId>(['pdf'])
 
 const isFolder = (p: string): boolean => {
   try {
@@ -91,8 +90,6 @@ if (!app.requestSingleInstanceLock({ app: appId })) {
     if (appId === 'browser') (await import('./browser')).setupBrowser()
     if (appId !== 'browser' && appId !== 'hub') (await import('./media')).setupMedia() // Devora uses it for images in Markdown previews
     if (appId !== 'browser' && appId !== 'hub') (await import('./fs')).setupFs()
-    if (appId === 'files') (await import('./search')).setupSearch()
-    if (appId === 'files') (await import('./contentSearch')).setupContentSearch()
     if (appId === 'editor') (await import('./editor')).setupEditor()
     if (appId === 'music') (await import('./music')).setupMusic()
     if (appId === 'mail') (await import('./mail')).setupMail()
@@ -239,10 +236,10 @@ function createWindow(files: string[], view?: 'settings' | 'private'): BrowserWi
     const dev = process.env.ELECTRON_RENDERER_URL
     if (dev && url.startsWith(dev)) return
     event.preventDefault()
-    // A link clicked in Vexa's PDF viewer navigates the whole page: open it in Auralis instead.
+    // A link clicked in Docura's PDF viewer navigates the whole page: open it in Auralis instead.
     if (PDF_APPS.has(appId) && /^https?:\/\//i.test(url)) openApp('browser', [url])
   })
-  // Keys typed inside a frame (Vexa's PDF viewer) never reach the page's own shortcuts.
+  // Keys typed inside a frame (Docura's PDF viewer) never reach the page's own shortcuts.
   // Hand "go back" keys to it, so Esc closes the viewer even after clicking into the PDF.
   if (PDF_APPS.has(appId)) {
     win.webContents.on('before-input-event', (_event, input) => {
@@ -253,7 +250,7 @@ function createWindow(files: string[], view?: 'settings' | 'private'): BrowserWi
       win.webContents.send('facet:forwarded-key', { key: input.key, code: input.code, ctrlKey: input.control, metaKey: input.meta, shiftKey: input.shift, altKey: input.alt })
     })
   }
-  // Frames inside the UI (Vexa's PDF viewer) never leave their file: a web link in a PDF opens in Auralis instead.
+  // Frames inside the UI (Docura's PDF viewer) never leave their file: a web link in a PDF opens in Auralis instead.
   win.webContents.on('will-frame-navigate', (event) => {
     if (event.isMainFrame) return
     const url = event.url
@@ -293,8 +290,8 @@ export function openApp(id: AppId, files: string[] = [], relaunch = false): void
       createWindow([files.find(isFolder)!])
       return
     }
-    // Vexa, Docura and Zyvera open each folder, PDF or archive in a window of its own.
-    if (existing && (SINGLE_WINDOW.has(appId) || (relaunch && files.length > 0 && !['files', 'pdf', 'archiver'].includes(appId)))) {
+    // Docura and Zyvera open each PDF or archive in a window of its own.
+    if (existing && (SINGLE_WINDOW.has(appId) || (relaunch && files.length > 0 && !['pdf', 'archiver'].includes(appId)))) {
       if (existing.isMinimized()) existing.restore()
       existing.focus()
       if (files.length) existing.webContents.send(IPC.openFiles, files)

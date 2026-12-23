@@ -35,7 +35,7 @@ function sanitize(input: unknown, base: Settings): Settings {
   if (v.theme === 'dark' || v.theme === 'light' || v.theme === 'system') out.theme = v.theme
   if (typeof v.accent === 'string' && HEX.test(v.accent)) out.accent = v.accent
   if (isSearchEngineId(v.searchEngine)) out.searchEngine = v.searchEngine
-  for (const key of ['reduceMotion', 'adblock', 'stripTracking', 'gpc', 'secureDns', 'browserRestore', 'browserRailCollapsed', 'privateTor', 'playerResume', 'playerAutoSubtitles', 'filesShowHidden', 'editorWordWrap', 'editorMinimap', 'editorAutoSave', 'recentItems', 'hubShortcut', 'hubAtLogin'] as const) {
+  for (const key of ['reduceMotion', 'adblock', 'stripTracking', 'gpc', 'secureDns', 'browserRestore', 'browserRailCollapsed', 'privateTor', 'playerResume', 'playerAutoSubtitles', 'editorWordWrap', 'editorMinimap', 'editorAutoSave', 'recentItems', 'hubShortcut', 'hubAtLogin'] as const) {
     if (typeof v[key] === 'boolean') out[key] = v[key] as boolean
   }
   if (Array.isArray(v.adblockAllow)) {
@@ -54,7 +54,6 @@ function sanitize(input: unknown, base: Settings): Settings {
   }
   const volume = num(v.playerVolume, 0, 1)
   if (volume !== undefined) out.playerVolume = volume
-  if (v.filesView === 'list' || v.filesView === 'grid') out.filesView = v.filesView
   const fontSize = num(v.editorFontSize, 8, 40)
   if (fontSize !== undefined) out.editorFontSize = Math.round(fontSize)
   const tabSize = num(v.editorTabSize, 1, 8)

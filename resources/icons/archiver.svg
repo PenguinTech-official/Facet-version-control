@@ -1,8 +1,15 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Facet Zyvera">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Zyvera">
   <rect x="16" y="16" width="480" height="480" rx="112" fill="#12122A"/>
   <g transform="translate(106 106) scale(3)">
-    <polygon points="6,28 50,8 94,28 50,48" fill="#F9A8D4"/>
-    <polygon points="6,28 50,48 50,96 6,76" fill="#EC4899"/>
-    <polygon points="94,28 50,48 50,96 94,76" fill="#BE185D"/>
+    <polygon points="4,10 40,10 48,20 96,20 96,88 4,88" fill="#9D174D"/>
+    <polygon points="4,30 96,30 96,90 4,90" fill="#EC4899"/>
+    <polygon points="4,30 50,30 50,90 4,90" fill="#DB2777"/>
+    <polygon points="44,33 50,33 50,39 44,39" fill="#FDF2F8"/>
+    <polygon points="50,41 56,41 56,47 50,47" fill="#FDF2F8"/>
+    <polygon points="44,49 50,49 50,55 44,55" fill="#FDF2F8"/>
+    <polygon points="50,57 56,57 56,63 50,63" fill="#FDF2F8"/>
+    <polygon points="44,65 50,65 50,71 44,71" fill="#FDF2F8"/>
+    <polygon points="43,73 57,73 57,87 43,87" fill="#FBCFE8"/>
+    <polygon points="48,80 52,80 52,84 48,84" fill="#9D174D"/>
   </g>
 </svg>

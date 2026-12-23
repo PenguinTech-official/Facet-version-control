@@ -7,7 +7,6 @@
 !ifndef BUILD_UNINSTALLER
 Var FacetDesk_browser
 Var FacetDesk_player
-Var FacetDesk_files
 Var FacetDesk_editor
 Var FacetDesk_music
 Var FacetDesk_mail
@@ -17,7 +16,6 @@ Var FacetDesk_archiver
 Var FacetDesk_hub
 Var FacetBox_browser
 Var FacetBox_player
-Var FacetBox_files
 Var FacetBox_editor
 Var FacetBox_music
 Var FacetBox_mail
@@ -55,16 +53,6 @@ Var FacetIsUpdate
     ${EndIf}
   ${EndIf}
   StrCpy $FacetDesk_player $R0
-  ReadRegStr $R0 SHCTX "Software\Facet\Shortcuts" "files"
-  ${If} $R0 == ""
-    ${If} ${FileExists} "$DESKTOP\Vexa.lnk"
-    ${OrIf} ${FileExists} "$DESKTOP\Facet Vexa.lnk"
-      StrCpy $R0 "1"
-    ${Else}
-      StrCpy $R0 "1"
-    ${EndIf}
-  ${EndIf}
-  StrCpy $FacetDesk_files $R0
   ReadRegStr $R0 SHCTX "Software\Facet\Shortcuts" "editor"
   ${If} $R0 == ""
     ${If} ${FileExists} "$DESKTOP\Devora.lnk"
@@ -163,47 +151,42 @@ Function FacetShortcutsPage
   ${If} $FacetDesk_player == "1"
     ${NSD_Check} $FacetBox_player
   ${EndIf}
-  ${NSD_CreateCheckbox} 66% 26u 32% 14u "Vexa"
-  Pop $FacetBox_files
-  ${If} $FacetDesk_files == "1"
-    ${NSD_Check} $FacetBox_files
-  ${EndIf}
-  ${NSD_CreateCheckbox} 0% 44u 32% 14u "Devora"
+  ${NSD_CreateCheckbox} 66% 26u 32% 14u "Devora"
   Pop $FacetBox_editor
   ${If} $FacetDesk_editor == "1"
     ${NSD_Check} $FacetBox_editor
   ${EndIf}
-  ${NSD_CreateCheckbox} 33% 44u 32% 14u "Sonora"
+  ${NSD_CreateCheckbox} 0% 44u 32% 14u "Sonora"
   Pop $FacetBox_music
   ${If} $FacetDesk_music == "1"
     ${NSD_Check} $FacetBox_music
   ${EndIf}
-  ${NSD_CreateCheckbox} 66% 44u 32% 14u "Elaris"
+  ${NSD_CreateCheckbox} 33% 44u 32% 14u "Elaris"
   Pop $FacetBox_mail
   ${If} $FacetDesk_mail == "1"
     ${NSD_Check} $FacetBox_mail
   ${EndIf}
-  ${NSD_CreateCheckbox} 0% 62u 32% 14u "Lumora"
+  ${NSD_CreateCheckbox} 66% 44u 32% 14u "Lumora"
   Pop $FacetBox_images
   ${If} $FacetDesk_images == "1"
     ${NSD_Check} $FacetBox_images
   ${EndIf}
-  ${NSD_CreateCheckbox} 33% 62u 32% 14u "Docura"
+  ${NSD_CreateCheckbox} 0% 62u 32% 14u "Docura"
   Pop $FacetBox_pdf
   ${If} $FacetDesk_pdf == "1"
     ${NSD_Check} $FacetBox_pdf
   ${EndIf}
-  ${NSD_CreateCheckbox} 66% 62u 32% 14u "Zyvera"
+  ${NSD_CreateCheckbox} 33% 62u 32% 14u "Zyvera"
   Pop $FacetBox_archiver
   ${If} $FacetDesk_archiver == "1"
     ${NSD_Check} $FacetBox_archiver
   ${EndIf}
-  ${NSD_CreateCheckbox} 0% 80u 32% 14u "Facet launcher"
+  ${NSD_CreateCheckbox} 66% 62u 32% 14u "Facet launcher"
   Pop $FacetBox_hub
   ${If} $FacetDesk_hub == "1"
     ${NSD_Check} $FacetBox_hub
   ${EndIf}
-  ${NSD_CreateLabel} 0 102u 100% 24u "You can change this later: right-click an app in Start and pick Pin to taskbar, or drag it to the desktop."
+  ${NSD_CreateLabel} 0 84u 100% 24u "You can change this later: right-click an app in Start and pick Pin to taskbar, or drag it to the desktop."
   Pop $0
   nsDialogs::Show
 FunctionEnd
@@ -220,12 +203,6 @@ Function FacetShortcutsLeave
     StrCpy $FacetDesk_player "1"
   ${Else}
     StrCpy $FacetDesk_player "0"
-  ${EndIf}
-  ${NSD_GetState} $FacetBox_files $R0
-  ${If} $R0 == ${BST_CHECKED}
-    StrCpy $FacetDesk_files "1"
-  ${Else}
-    StrCpy $FacetDesk_files "0"
   ${EndIf}
   ${NSD_GetState} $FacetBox_editor $R0
   ${If} $R0 == ${BST_CHECKED}
@@ -298,8 +275,6 @@ FunctionEnd
   Delete "$DESKTOP\Facet Auralis.lnk"
   Delete "$SMPROGRAMS\Facet\Facet Veyra.lnk"
   Delete "$DESKTOP\Facet Veyra.lnk"
-  Delete "$SMPROGRAMS\Facet\Facet Vexa.lnk"
-  Delete "$DESKTOP\Facet Vexa.lnk"
   Delete "$SMPROGRAMS\Facet\Facet Devora.lnk"
   Delete "$DESKTOP\Facet Devora.lnk"
   Delete "$SMPROGRAMS\Facet\Facet Sonora.lnk"
@@ -333,15 +308,6 @@ FunctionEnd
     Delete "$DESKTOP\Veyra.lnk"
   ${EndIf}
   WriteRegStr SHCTX "Software\Facet\Shortcuts" "player" $FacetDesk_player
-  CreateShortCut "$SMPROGRAMS\Facet\Vexa.lnk" "$INSTDIR\${APP_EXECUTABLE_FILENAME}" "--app=files" "$INSTDIR\resources\icons\files.ico" 0 SW_SHOWNORMAL "" "File manager: Browse, preview and manage your files"
-  WinShell::SetLnkAUMI "$SMPROGRAMS\Facet\Vexa.lnk" "app.facet.files"
-  ${If} $FacetDesk_files == "1"
-    CreateShortCut "$DESKTOP\Vexa.lnk" "$INSTDIR\${APP_EXECUTABLE_FILENAME}" "--app=files" "$INSTDIR\resources\icons\files.ico" 0 SW_SHOWNORMAL "" "File manager: Browse, preview and manage your files"
-    WinShell::SetLnkAUMI "$DESKTOP\Vexa.lnk" "app.facet.files"
-  ${Else}
-    Delete "$DESKTOP\Vexa.lnk"
-  ${EndIf}
-  WriteRegStr SHCTX "Software\Facet\Shortcuts" "files" $FacetDesk_files
   CreateShortCut "$SMPROGRAMS\Facet\Devora.lnk" "$INSTDIR\${APP_EXECUTABLE_FILENAME}" "--app=editor" "$INSTDIR\resources\icons\editor.ico" 0 SW_SHOWNORMAL "" "Code editor: Code editor with a terminal and Markdown preview"
   WinShell::SetLnkAUMI "$SMPROGRAMS\Facet\Devora.lnk" "app.facet.editor"
   ${If} $FacetDesk_editor == "1"
@@ -830,16 +796,24 @@ FunctionEnd
   WriteRegStr SHCTX "Software\Clients\StartMenuInternet\Facet Auralis\Capabilities\URLAssociations" "http" "Facet.Browser.URL"
   WriteRegStr SHCTX "Software\Clients\StartMenuInternet\Facet Auralis\Capabilities\URLAssociations" "https" "Facet.Browser.URL"
 
-  ; ---------- "Open in Vexa" on folders and drives ----------
-  WriteRegStr SHCTX "Software\Classes\Directory\shell\FacetFiles" "" "Open in Vexa"
-  WriteRegStr SHCTX "Software\Classes\Directory\shell\FacetFiles" "Icon" "$INSTDIR\resources\icons\files.ico"
-  WriteRegStr SHCTX "Software\Classes\Directory\shell\FacetFiles\command" "" '"$INSTDIR\${APP_EXECUTABLE_FILENAME}" --app=files "%1"'
-  WriteRegStr SHCTX "Software\Classes\Directory\Background\shell\FacetFiles" "" "Open in Vexa"
-  WriteRegStr SHCTX "Software\Classes\Directory\Background\shell\FacetFiles" "Icon" "$INSTDIR\resources\icons\files.ico"
-  WriteRegStr SHCTX "Software\Classes\Directory\Background\shell\FacetFiles\command" "" '"$INSTDIR\${APP_EXECUTABLE_FILENAME}" --app=files "%V"'
-  WriteRegStr SHCTX "Software\Classes\Drive\shell\FacetFiles" "" "Open in Vexa"
-  WriteRegStr SHCTX "Software\Classes\Drive\shell\FacetFiles" "Icon" "$INSTDIR\resources\icons\files.ico"
-  WriteRegStr SHCTX "Software\Classes\Drive\shell\FacetFiles\command" "" '"$INSTDIR\${APP_EXECUTABLE_FILENAME}" --app=files "%1"'
+  ; ---------- Vexa (the file manager) was removed in 0.3: take away what earlier versions added for it ----------
+  DeleteRegKey SHCTX "Software\Classes\Directory\shell\FacetFiles"
+  DeleteRegKey SHCTX "Software\Classes\Directory\Background\shell\FacetFiles"
+  DeleteRegKey SHCTX "Software\Classes\Drive\shell\FacetFiles"
+  ReadRegStr $0 HKCU "Software\Classes\Directory\shell" ""
+  ${If} $0 == "FacetFiles"
+    DeleteRegValue HKCU "Software\Classes\Directory\shell" ""
+  ${EndIf}
+  ReadRegStr $0 HKCU "Software\Classes\Drive\shell" ""
+  ${If} $0 == "FacetFiles"
+    DeleteRegValue HKCU "Software\Classes\Drive\shell" ""
+  ${EndIf}
+  Delete "$SMPROGRAMS\Facet\Vexa.lnk"
+  Delete "$DESKTOP\Vexa.lnk"
+  Delete "$SMPROGRAMS\Facet\Facet Vexa.lnk"
+  Delete "$DESKTOP\Facet Vexa.lnk"
+  DeleteRegKey SHCTX "Software\Facet\files"
+  DeleteRegValue SHCTX "Software\Facet\Shortcuts" "files"
 
   ; Tell Explorer that file types changed.
   System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
@@ -858,9 +832,6 @@ FunctionEnd
     ${EndIf}
     ${If} $R0 == "player"
       Exec '"$INSTDIR\${APP_EXECUTABLE_FILENAME}" --app=player --updated'
-    ${EndIf}
-    ${If} $R0 == "files"
-      Exec '"$INSTDIR\${APP_EXECUTABLE_FILENAME}" --app=files --updated'
     ${EndIf}
     ${If} $R0 == "editor"
       Exec '"$INSTDIR\${APP_EXECUTABLE_FILENAME}" --app=editor --updated'
@@ -908,8 +879,6 @@ FunctionEnd
   Delete "$DESKTOP\Auralis.lnk"
   Delete "$SMPROGRAMS\Facet\Veyra.lnk"
   Delete "$DESKTOP\Veyra.lnk"
-  Delete "$SMPROGRAMS\Facet\Vexa.lnk"
-  Delete "$DESKTOP\Vexa.lnk"
   Delete "$SMPROGRAMS\Facet\Devora.lnk"
   Delete "$DESKTOP\Devora.lnk"
   Delete "$SMPROGRAMS\Facet\Sonora.lnk"
@@ -1091,7 +1060,6 @@ FunctionEnd
   DeleteRegKey SHCTX "Software\Clients\StartMenuInternet\Facet Auralis"
   DeleteRegValue SHCTX "Software\RegisteredApplications" "Facet Auralis"
   DeleteRegValue SHCTX "Software\RegisteredApplications" "Facet Veyra"
-  DeleteRegValue SHCTX "Software\RegisteredApplications" "Facet Vexa"
   DeleteRegValue SHCTX "Software\RegisteredApplications" "Facet Devora"
   DeleteRegValue SHCTX "Software\RegisteredApplications" "Facet Sonora"
   DeleteRegValue SHCTX "Software\RegisteredApplications" "Facet Elaris"
@@ -1104,7 +1072,7 @@ FunctionEnd
   DeleteRegKey SHCTX "Software\Classes\Directory\shell\FacetFiles"
   DeleteRegKey SHCTX "Software\Classes\Directory\Background\shell\FacetFiles"
   DeleteRegKey SHCTX "Software\Classes\Drive\shell\FacetFiles"
-  ; "Open folders in Vexa" (Vexa settings): folders and drives go back to Explorer
+  ; "Open folders in Vexa" (from 0.2): folders and drives go back to Explorer
   ReadRegStr $0 HKCU "Software\Classes\Directory\shell" ""
   ${If} $0 == "FacetFiles"
     DeleteRegValue HKCU "Software\Classes\Directory\shell" ""

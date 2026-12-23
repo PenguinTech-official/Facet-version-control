@@ -1,7 +1,7 @@
 import type { AppId } from './types'
 
 /**
- * Recent items: what you opened in each app (a folder in Vexa, a PDF in Docura, a project in Devora…), kept in one
+ * Recent items: what you opened in each app (an archive in Zyvera, a PDF in Docura, a project in Devora…), kept in one
  * file every app writes to and the Hub reads. Auralis and Elaris add nothing (no browsing history, no mail).
  */
 

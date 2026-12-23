@@ -1,14 +1,9 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import { IPC, type AppId, type LaunchInfo, type Settings, type WindowControl } from '@shared/types'
-import { FS_IPC, type FileEntry, type FileStat, type ListResult, type OpResult, type Place, type Properties, type ShellDialog } from '@shared/fs'
-import { VEXA_IPC, type CompareResult, type GitStatus, type Clash, type ClashChoice, type DuplicateResult, type HashAlgorithm, type RecycledItem, type UsageNode, type UsageProgress } from '@shared/vexa'
+import { FS_IPC, type FileStat, type ListResult, type OpResult } from '@shared/fs'
 import { ARCHIVE_IPC, type ArchiveProgress, type CreateOptions } from '@shared/archive'
-import { SEARCH_IPC, type SearchEvent, type SearchRequest } from '@shared/search'
-import { OFFICE_IPC, type ContentEvent, type ContentRequest, type OfficePreview } from '@shared/office'
-import { JOBS_IPC, type JobInfo } from '@shared/jobs'
 import { UPDATE_IPC, type UpdateState } from '@shared/updates'
 import { HUB_IPC, RECENT_IPC, type HubStatus, type RecentEntry } from '@shared/recent'
-import { NET_IPC, type MapOptions, type NetworkInfo } from '@shared/network'
 import { MUSIC_IPC, type LibraryState, type Playlist, type Track } from '@shared/music'
 import { MAIL_IPC, type Account, type AccountInput, type Draft, type Folder, type ListPage, type MailSettings, type MailStatus, type MessageFull, type OAuthSettings, type OutboxItem, type Signature } from '@shared/mail'
 
@@ -101,36 +96,19 @@ const api = {
   },
 
   fs: {
-    /** details: sizes and dates even for big folders (else those come back `partial`, names only). */
-    list: (dir: string, details?: boolean): Promise<ListResult> => ipcRenderer.invoke(FS_IPC.list, dir, details),
-    /** Fresh entries for some names in a folder (null where a name is gone). */
-    entries: (dir: string, names: string[]): Promise<(FileEntry | null)[]> => ipcRenderer.invoke(FS_IPC.entries, dir, names),
-    places: (): Promise<Place[]> => ipcRenderer.invoke(FS_IPC.places),
+    /** A folder's items; an archive (or a folder inside one) is listed from the archive. */
+    list: (dir: string, _details?: boolean): Promise<ListResult> => ipcRenderer.invoke(FS_IPC.list, dir),
     /** Opens with the default program; resolves to an error message or null. */
     open: (path: string): Promise<string | null> => ipcRenderer.invoke(FS_IPC.open, path),
+    /** Opens Explorer on the item's folder, with the item selected. */
+    showInFolder: (path: string): void => ipcRenderer.send(FS_IPC.showInFolder, path),
     trash: (paths: string[]): Promise<OpResult> => ipcRenderer.invoke(FS_IPC.trash, paths),
     /** Shift+Delete: gone for good, skipping what's in use. */
     deleteForever: (paths: string[]): Promise<OpResult> => ipcRenderer.invoke(FS_IPC.deleteForever, paths),
-    properties: (path: string): Promise<Properties | null> => ipcRenderer.invoke(FS_IPC.properties, path),
-    setAttributes: (path: string, change: { readOnly?: boolean; hidden?: boolean }): Promise<OpResult> => ipcRenderer.invoke(FS_IPC.setAttributes, path, change),
-    /** "X - Shortcut.lnk" next to each item, or in dir. */
-    shortcut: (paths: string[], dir?: string): Promise<OpResult> => ipcRenderer.invoke(FS_IPC.shortcut, paths, dir),
-    /** A typed address with %variables%, shell: names or ~ expanded; null if it had none. */
-    resolve: (input: string): Promise<string | null> => ipcRenderer.invoke(FS_IPC.resolve, input),
-    /** Windows' own Format or Properties dialog. */
-    shellDialog: (kind: ShellDialog, path: string): void => ipcRenderer.send(FS_IPC.shellDialog, kind, path),
     rename: (path: string, name: string): Promise<OpResult> => ipcRenderer.invoke(FS_IPC.rename, path, name),
     mkdir: (dir: string, name: string): Promise<OpResult> => ipcRenderer.invoke(FS_IPC.mkdir, dir, name),
     newFile: (dir: string, name: string, content?: string): Promise<OpResult> => ipcRenderer.invoke(FS_IPC.newFile, dir, name, content),
-    copy: (paths: string[], dest: string): Promise<OpResult> => ipcRenderer.invoke(FS_IPC.copy, paths, dest),
-    move: (paths: string[], dest: string): Promise<OpResult> => ipcRenderer.invoke(FS_IPC.move, paths, dest),
     stat: (path: string): Promise<FileStat | null> => ipcRenderer.invoke(FS_IPC.stat, path),
-    folderSize: (path: string): Promise<{ size: number; items: number }> => ipcRenderer.invoke(FS_IPC.folderSize, path),
-    readText: (path: string, max?: number): Promise<{ text: string; truncated: boolean } | null> => ipcRenderer.invoke(FS_IPC.readText, path, max),
-    /** slot: which of the window's watchers (Vexa: one per tab); an empty dir stops it. */
-    watch: (dir: string, slot = ''): void => ipcRenderer.send(FS_IPC.watch, dir, slot),
-    /** names: what changed in the folder, or null when unknown (list it again). */
-    onChanged: (cb: (dir: string, names: string[] | null) => void) => on2(FS_IPC.changed, cb),
     pick: (opts: { folders?: boolean; multi?: boolean; filters?: { name: string; extensions: string[] }[] }): Promise<string[]> =>
       ipcRenderer.invoke(FS_IPC.pickFiles, opts),
     startDrag: (paths: string[]): void => ipcRenderer.send(FS_IPC.startDrag, paths),
@@ -205,87 +183,10 @@ const api = {
     mini: (on: boolean): void => ipcRenderer.send(MUSIC_IPC.mini, on)
   },
 
-  /** Vexa's Network page (see shared/network.ts). */
-  /** Vexa's tools: clashes, undo, Recycle Bin, disk usage, duplicates, sizes, checksums, icons. */
-  vexa: {
-    clashes: (paths: string[], dest: string, move: boolean): Promise<Clash[]> => ipcRenderer.invoke(VEXA_IPC.clashes, paths, dest, move),
-    transfer: (paths: string[], dest: string, move: boolean, choices: Record<string, ClashChoice>): Promise<OpResult> => ipcRenderer.invoke(VEXA_IPC.transfer, paths, dest, move, choices),
-    moveBack: (pairs: [string, string][]): Promise<OpResult> => ipcRenderer.invoke(VEXA_IPC.moveBack, pairs),
-    recycleList: (): Promise<RecycledItem[]> => ipcRenderer.invoke(VEXA_IPC.recycleList),
-    recycleRestore: (ids: string[]): Promise<OpResult> => ipcRenderer.invoke(VEXA_IPC.recycleRestore, ids),
-    recycleRemove: (ids: string[]): Promise<OpResult> => ipcRenderer.invoke(VEXA_IPC.recycleRemove, ids),
-    recycleEmpty: (): Promise<OpResult> => ipcRenderer.invoke(VEXA_IPC.recycleEmpty),
-    untrash: (paths: string[]): Promise<OpResult> => ipcRenderer.invoke(VEXA_IPC.untrash, paths),
-    usage: (root: string): Promise<UsageNode | { error: string }> => ipcRenderer.invoke(VEXA_IPC.usage, root),
-    duplicates: (root: string): Promise<DuplicateResult | { error: string }> => ipcRenderer.invoke(VEXA_IPC.duplicates, root),
-    cancelScan: (): void => ipcRenderer.send(VEXA_IPC.cancelScan),
-    onScanProgress: (cb: (p: UsageProgress) => void): (() => void) => {
-      const h = (_e: unknown, p: UsageProgress): void => cb(p)
-      ipcRenderer.on(VEXA_IPC.scanProgress, h)
-      return () => ipcRenderer.removeListener(VEXA_IPC.scanProgress, h)
-    },
-    folderSizes: (paths: string[]): Promise<Record<string, number | null>> => ipcRenderer.invoke(VEXA_IPC.folderSizes, paths),
-    checksum: (path: string, algo: HashAlgorithm): Promise<string | null> => ipcRenderer.invoke(VEXA_IPC.checksum, path, algo),
-    icons: (items: { path: string; isDir: boolean }[]): Promise<Record<string, string | null>> => ipcRenderer.invoke(VEXA_IPC.icons, items),
-    /** A folder's or shortcut's own icon ("C:\x.dll,3", "" for the usual one); kind null: can't be changed. */
-    iconInfo: (path: string): Promise<{ kind: 'folder' | 'shortcut' | null; current: string }> => ipcRenderer.invoke(VEXA_IPC.iconInfo, path),
-    iconsInFile: (file: string): Promise<(string | null)[]> => ipcRenderer.invoke(VEXA_IPC.iconsInFile, file),
-    /** "file,index", or null to go back to the usual icon. */
-    setIcon: (path: string, location: string | null): Promise<OpResult> => ipcRenderer.invoke(VEXA_IPC.setIcon, path, location),
-    /** The first bytes of a file (for the byte view of files with no other preview). */
-    readBytes: (path: string, max?: number): Promise<Uint8Array | null> => ipcRenderer.invoke(VEXA_IPC.readBytes, path, max),
-    /** Files opened lately, newest first (Windows' Recent list). */
-    recentFiles: (max?: number): Promise<{ path: string; name: string; when: number }[]> => ipcRenderer.invoke(VEXA_IPC.recentFiles, max),
-    /** Everything in two folders, matched by path, with which side is newer. */
-    compare: (left: string, right: string): Promise<CompareResult> => ipcRenderer.invoke(VEXA_IPC.compare, left, right),
-    /** Git state of a folder, or null when it isn't in a repository (or git isn't installed). */
-    git: (dir: string): Promise<GitStatus | null> => ipcRenderer.invoke(VEXA_IPC.git, dir),
-    /** Opens a terminal window in a folder. */
-    terminal: (dir: string): Promise<OpResult> => ipcRenderer.invoke(VEXA_IPC.terminal, dir),
-    /** Whether folders and drives open in Vexa (and whether that can be changed here). */
-    defaultFolders: (): Promise<{ on: boolean; available: boolean }> => ipcRenderer.invoke(VEXA_IPC.defaultFolders),
-    setDefaultFolders: (on: boolean): Promise<{ ok: true } | { ok: false; error: string }> => ipcRenderer.invoke(VEXA_IPC.setDefaultFolders, on)
-  },
-  network: {
-    /** search: also ask Windows for computers on the network (slow: the answer comes later in onChanged). */
-    info: (search?: boolean): Promise<NetworkInfo> => ipcRenderer.invoke(NET_IPC.info, search),
-    onChanged: (cb: (info: NetworkInfo) => void) => on(NET_IPC.changed, cb),
-    map: (letter: string, remote: string, opts: MapOptions): Promise<OpResult> => ipcRenderer.invoke(NET_IPC.map, letter, remote, opts),
-    disconnect: (letter: string): Promise<OpResult> => ipcRenderer.invoke(NET_IPC.disconnect, letter),
-    freeLetters: (): Promise<string[]> => ipcRenderer.invoke(NET_IPC.freeLetters),
-    /** Adds \\computer or \\computer\folder to the Network page. */
-    save: (path: string): Promise<OpResult> => ipcRenderer.invoke(NET_IPC.save, path),
-    forget: (path: string): Promise<void> => ipcRenderer.invoke(NET_IPC.forget, path)
-  },
 
-  /** Copy, move, delete and archive jobs started by this window, with progress (see shared/jobs.ts). */
-  jobs: {
-    onUpdate: (cb: (j: JobInfo) => void) => on(JOBS_IPC.update, cb),
-    pause: (id: number): void => ipcRenderer.send(JOBS_IPC.pause, id),
-    resume: (id: number): void => ipcRenderer.send(JOBS_IPC.resume, id),
-    cancel: (id: number): void => ipcRenderer.send(JOBS_IPC.cancel, id)
-  },
 
-  /** Vexa's name search under folders (see shared/search.ts). One search per slot (tab): a new one replaces it. */
-  /** Word, Excel, PowerPoint and OpenDocument text previews (see main/office.ts). sheet: which sheet of a workbook. */
-  office: {
-    preview: (path: string, sheet = 0): Promise<OfficePreview> => ipcRenderer.invoke(OFFICE_IPC.preview, path, sheet)
-  },
 
-  /** Vexa's search inside files (text, code and Office files under a folder). One search per slot (tab). */
-  content: {
-    start: (req: ContentRequest): void => ipcRenderer.send(OFFICE_IPC.contentStart, req),
-    cancel: (slot = ''): void => ipcRenderer.send(OFFICE_IPC.contentCancel, slot),
-    onEvent: (cb: (e: ContentEvent) => void) => on(OFFICE_IPC.contentEvent, cb)
-  },
 
-  search: {
-    start: (req: SearchRequest): void => ipcRenderer.send(SEARCH_IPC.start, req),
-    cancel: (slot = ''): void => ipcRenderer.send(SEARCH_IPC.cancel, slot),
-    /** Loads the saved indexes for these folders, so the first search is instant. */
-    warm: (roots: string[]): void => ipcRenderer.send(SEARCH_IPC.warm, roots),
-    onEvent: (cb: (e: SearchEvent) => void) => on(SEARCH_IPC.event, cb)
-  },
   /** Archives. Paths inside one look like "D:\x.zip\folder\file.txt". */
   archive: {
     /** Copies items out of one archive into a folder. */
@@ -307,7 +208,7 @@ const api = {
     /** Gives the password for a protected archive (kept until Facet closes); fails if it's wrong. */
     unlock: (archive: string, password: string): Promise<OpResult> => ipcRenderer.invoke(ARCHIVE_IPC.unlock, archive, password),
     cancel: (): void => ipcRenderer.send(ARCHIVE_IPC.cancel),
-    /** Programs Vexa can use for archives: winrar = RAR can be created. */
+    /** Programs Zyvera can use for archives: winrar = RAR can be created. */
     tools: (): Promise<{ winrar: boolean }> => ipcRenderer.invoke(ARCHIVE_IPC.tools),
     onProgress: (cb: (p: ArchiveProgress) => void) => on(ARCHIVE_IPC.progress, cb)
   },

@@ -15,7 +15,7 @@ const SPLITS: { value: number; label: string }[] = [
   { value: -1, label: 'Custom…' }
 ]
 
-const LAST = 'facet.vexa.compress'
+const LAST = 'facet.zyvera.compress'
 interface Last {
   format: ArchiveFormat
   level: number
@@ -30,7 +30,7 @@ function lastChoice(): Last {
   return { format: 'zip', level: 5 }
 }
 
-const LAST_RAR = 'facet.vexa.compress.rar'
+const LAST_RAR = 'facet.zyvera.compress.rar'
 function lastRar(): RarOptions {
   try {
     const v = JSON.parse(localStorage.getItem(LAST_RAR) ?? '') as RarOptions
@@ -253,7 +253,7 @@ export function CompressDialog({ items, dir, onCancel, onCreate }: CompressProps
         {fmt.password && password && (
           <p className="setting-hint">
             {format === 'zip' ? 'Encrypted with AES-256. ' : ''}
-            Keep the password somewhere safe: without it, nobody (not even Vexa) can open these files.
+            Keep the password somewhere safe: without it, nobody (not even Zyvera) can open these files.
           </p>
         )}
         {fmt.encryptNames && password && (
@@ -312,7 +312,7 @@ export function PasswordDialog({ name, error, busy, onCancel, onSubmit }: Passwo
         <h3>
           <Lock size={16} /> {name} is password-protected
         </h3>
-        <p className="setting-hint">Vexa keeps the password until Facet closes. It is never saved.</p>
+        <p className="setting-hint">Zyvera keeps the password until Facet closes. It is never saved.</p>
         <span className="field-row">
           <input ref={ref} className="text-input grow" type={show ? 'text' : 'password'} value={pw} onChange={(e) => setPw(e.target.value)} placeholder="Password" aria-label="Password" aria-invalid={!!error} autoComplete="off" />
           <button type="button" className="icon-btn" onClick={() => setShow((x) => !x)} aria-label={show ? 'Hide password' : 'Show password'} title={show ? 'Hide password' : 'Show password'}>

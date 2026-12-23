@@ -1,12 +1,11 @@
 # Facet
 
-Nine separate apps that install together and share one runtime, plus **Facet**, a launcher for all of them:
+Eight separate apps that install together and share one runtime, plus **Facet**, a launcher for all of them:
 
 | App | What it is |
 |---|---|
 | **Auralis** | Browser: private browsing, built-in adblocker, Widevine DRM |
 | **Veyra** | Video player: plays almost any video or audio file (FFmpeg for what Chromium can't play) |
-| **Vexa** | File manager: previews, thumbnails, drag and drop, fast search, archive manager (ZIP, 7z, RAR, TAR…), PDF and image viewers |
 | **Devora** | Code editor: Monaco (VS Code's editor), terminal, search, Markdown preview |
 | **Zyvera** | Archive manager: open, extract and create ZIP, 7z, TAR and more (RAR with WinRAR installed) |
 | **Lumora** | Image viewer: zoom, rotate, slideshow, every image in the folder |
@@ -15,7 +14,8 @@ Nine separate apps that install together and share one runtime, plus **Facet**, 
 | **Elaris** | Email: Outlook and Gmail sign-in, app passwords, your own IMAP/SMTP server |
 | **Facet** | Launcher: opens the apps and recent files from the tray or a shortcut |
 
-Since 0.3 the apps go by their own names ("Vexa", not "Facet Vexa"); an upgrade replaces the old shortcuts.
+Since 0.3 the apps go by their own names ("Auralis", not "Facet Auralis"); an upgrade replaces the old shortcuts.
+Vexa, the file manager, was removed in 0.3: an upgrade takes away its shortcuts and its "Open in Vexa" menu entries.
 
 Each app has its own Start-menu shortcut, taskbar button, icon, window and data folder
 (`%APPDATA%\Facet\<id>`). Appearance settings are shared, so a theme change applies to all of them.
@@ -28,10 +28,10 @@ On the command line either works: `--app=veyra` is the same as `--app=player`.
 
 ```powershell
 npm install
-npm run dev -- -- --app=devora     # development with hot reload (any app name: auralis, veyra, vexa, devora, zyvera, lumora, docura, sonora, elaris)
+npm run dev -- -- --app=devora     # development with hot reload (any app name: auralis, veyra, devora, zyvera, lumora, docura, sonora, elaris)
 npm run build                      # production build into out/
 npm run dist                       # Windows installer: dist\Facet-Setup-<version>.exe
-npm run pack                       # unpacked app only, for testing: dist\win-unpacked\Facet.exe --app=vexa
+npm run pack                       # unpacked app only, for testing: dist\win-unpacked\Facet.exe --app=zyvera
 npm run icons                      # regenerate resources\icons\*.png and *.ico from the SVGs
 ```
 
@@ -41,7 +41,7 @@ One installer (`dist\Facet-Setup-<version>.exe`) installs all nine apps:
 
 - Start-menu folder **Facet** with one shortcut per app. Each shortcut has its own taskbar identity
   (`app.facet.<id>`), so the apps never group together.
-- A **Desktop shortcuts** page: tick the apps you want on the desktop (Auralis, Vexa and Elaris on a fresh install).
+- A **Desktop shortcuts** page: tick the apps you want on the desktop (Auralis and Elaris on a fresh install).
   The choice is kept in `HKCU\Software\Facet\Shortcuts`; upgrades and updates keep it (an upgrade from 0.2.0 keeps the
   shortcuts already on the desktop).
 - Gives the sandbox read access to the install folder (`ALL APPLICATION PACKAGES`, read-only), as Program Files has.
@@ -49,7 +49,6 @@ One installer (`dist\Facet-Setup-<version>.exe`) installs all nine apps:
 - **Open with** and Windows **Default apps** entries: Veyra for video and audio, Sonora for music, Devora for code and text,
   Lumora for images, Docura for PDFs, Zyvera for archives, Auralis as a browser (http, https, .html, .pdf), Elaris for
   `mailto:` links. Nothing is taken over; you choose.
-- **Open in Vexa** on folders, drives and folder backgrounds.
 - Upgrading from 0.1 removes the old "Facet Browser/Player/Files/Editor" shortcuts.
 - Uninstalling removes all of it. Settings and history stay in `%APPDATA%\Facet` until you delete them.
 
@@ -91,7 +90,7 @@ $env:FACET_VMP_SIGN = "1"; npm run dist
   "module not found" errors are hidden; real type errors are shown.
 - **Files**: keeps each file's encoding (UTF-8, UTF-8 with BOM, UTF-16, Windows-1252) and line endings;
   both can be changed from the status bar. Binary files and files over 50 MB are refused.
-- **Folder**: file tree (new, rename, Recycle Bin, open in terminal, show in Vexa), search in all files
+- **Folder**: file tree (new, rename, Recycle Bin, open in terminal, show in Explorer), search in all files
   (regex, case, whole word, include/exclude globs), go to file. Each folder opens in its own window.
 - **Terminal**: a real shell through ConPTY (PowerShell 7 if installed, else Windows PowerShell; any shell can
   be set in Settings). Links in the terminal open in Auralis.
@@ -99,174 +98,40 @@ $env:FACET_VMP_SIGN = "1"; npm run dist
 - Files changed by other programs reload by themselves; if you had unsaved changes you choose which to keep.
   Closing a window with unsaved files asks first.
 
-## Vexa tabs and two panes
+## Zyvera
 
-- **Tabs**: the tab row appears once there are two tabs. Ctrl T (a new tab on the same folder), Ctrl W, Ctrl Tab / Ctrl Shift Tab, Ctrl 1–9; middle-click a
-  folder (or right-click → Open in new tab) to open it in a new tab, middle-click a tab to close it. Each tab keeps
-  its own history, selection and search.
-- **Two panes**: F6 (or the two-pane button in the toolbar) puts a second pane beside the first, starting on the
-  same folder; each pane has its own tabs. Tab switches panes; the one your keys go to has an accent line above its
-  tabs, and the sidebar opens places there.
-- **Across the panes**: select files and press **F5 to copy** or **F6 to move** them into the other pane's folder (or
-  use the two buttons in the action row, or the right-click menu). This works into and out of archives too.
-- **Dragging** works like Explorer: onto a folder, a sidebar place or the other pane, the same drive moves and another
-  drive copies; hold Ctrl to copy, Shift to move, Alt to make shortcuts.
+Open an archive (double-click it, or drop it on the window): its folders are on the left, the open folder's files in a
+table on the right, the archive's totals in the status bar. It reads ZIP, 7z, RAR, TAR, .tar.gz (.tgz, .tar.bz2,
+.tar.xz, .tar.zst), GZ, BZ2, XZ, ISO, CAB, JAR, WIM, and more (zipx, lzh, arj, cpio, rpm, deb, dmg, vhd(x), vmdk,
+squashfs, .001 parts…). 7-Zip 24.09 does the work, compiled to WebAssembly and run in the background, so big archives
+never freeze the window.
 
-## Vexa menus, Properties and the address bar
+- **Drag in**: files dropped on the window are added to the open folder; drop them on a folder, in the tree or the
+  table, to put them there. On the start screen an archive opens, and other files are packed into a new one.
+- **Drag out**: drag files or folders to Explorer, the desktop or another app to extract them there. Big ones take a
+  moment to get ready: if you let go too early, Zyvera says when to drag again.
+- **Extract all** makes a folder next to the archive; **Extract to…** puts the selected items (or everything) in a folder
+  you pick. Archives with files that would land outside that folder are refused.
+- **Change** ZIP, 7z, TAR and WIM archives: **Add**, **New folder**, **Rename**, **Delete** (asks first: archives have no
+  Recycle Bin). **Test** checks every file. RAR, ISO, .tar.gz and split archives are read-only.
+- **Create**: **Pack files…** or **Pack a folder…** on the start screen: format (7z, ZIP, TAR, TAR.GZ, TAR.XZ, TAR.BZ2, GZ,
+  XZ, BZ2, WIM), compression level, split into parts, and a password (7z can hide the file names too).
+- **Passwords**: Zyvera asks when an archive needs one, and remembers it until it closes (never saved).
+- Double-click a file to open it in its own app. That's a temporary copy: changes to it aren't saved into the archive.
+- **RAR**: creating RAR needs WinRAR (a closed format only WinRAR may write): when it's installed, **RAR** shows among the
+  formats, with recovery record, solid, lock and RAR4 options. Otherwise use 7z.
 
-- The right-click menu starts with Cut, Copy, Rename, Share (e-mail the files with Elaris) and Delete as icons.
-  It also has Create shortcut, Copy path, Delete permanently (Shift Del, asks once) and **Properties** (Alt Enter):
-  size and size on disk, contents, dates, free space, a shortcut's target, and Read-only / Hidden. "Windows
-  properties…" opens Windows' own sheet. Right-click a drive on This PC for Format… (not the Windows or network
-  drives).
-- Deleting skips files that are in use or protected and says which, so clearing %temp% doesn't stop half way.
-- The address bar: click a › to pick a folder inside it (or a place/drive at the start); right-click it to copy or
-  edit the address. Type %temp%, %appdata%\Microsoft, ~ or shell:startup to go there.
-- The tabs and panes come back the next time you open Vexa (unless it's opened on a particular folder).
+## Lumora
 
-## Vexa archives
+An image fills the window, and ←/→ go through every image in its folder. Wheel or +/− zoom (at the mouse), 0 fits,
+1 shows 100 %, drag to move, double-click toggles. R / Shift R rotate, Space slideshow, F full screen, Delete to the
+Recycle Bin. JPEG, PNG, GIF, WebP, AVIF, BMP, SVG and ICO directly; TIFF and HEIC through Windows (if its codec is
+installed).
 
-Double-click an archive to browse it like a folder: ZIP, 7z, RAR, TAR, .tar.gz (.tgz, .tar.bz2, .tar.xz, .tar.zst),
-GZ, BZ2, XZ, ISO, CAB, JAR, WIM, and more (zipx, lzh, arj, cpio, rpm, deb, dmg, vhd(x), vmdk, squashfs, .001 parts…).
-7-Zip 24.09 does the work, compiled to WebAssembly and run in the background, so big archives never freeze the window.
+## Docura
 
-- **Create**: select files and folders, then **Add to archive…** (toolbar or right-click): choose the format
-  (**7z, ZIP, TAR, TAR.GZ, TAR.XZ, TAR.BZ2, GZ, XZ, BZ2, WIM**), compression level, split into parts,
-  and a password (7z can hide the file names too). **Compress to ZIP** is the one-click version.
-- **Change** ZIP, 7z, TAR and WIM archives: **Add files…** (or paste, or drop files in), **New folder**, **Rename**,
-  **Delete from archive** (asks first: there's no Recycle Bin inside archives), **Test archive**.
-  .tar.gz and split archives are read-only.
-- **Extract**: **Copy** then **Paste** in any folder, **Extract to…**, **Extract all**, or right-click an archive for
-  **Extract to “name”**.
-- **Passwords**: Vexa asks when an archive needs one, and remembers it until you close Vexa (never saved).
-- Progress shows in the job list that opens from the status bar's pill, with **Cancel**.
-- **Open in Zyvera** (in the archive's toolbar) opens it in the archive manager app.
-- Files opened from an archive are temporary copies, so changes to them are not saved back into the archive.
-- **RAR**: Vexa opens and extracts RAR. Creating RAR needs WinRAR (a closed format only WinRAR may write): when it's
-  installed, **RAR** shows in Add to archive, with recovery record, solid, lock and RAR4 options. Otherwise use 7z.
-- Not yet: dragging files out of an archive (use Copy and Paste).
-
-## Vexa search
-
-Type in the search box to find files and folders by name in the current folder **and every folder inside it**
-(in This PC: every drive). Results come as you type: about a tenth of a second once a folder has been searched before.
-
-- `tax 2024`: names with both words · `*.pdf`, `IMG_????.jpg`: wildcards · `"new folder"`: an exact phrase.
-- Best matches come first; click a column to sort. The **Folder** column shows where each one is.
-- Right-click → **Open file location** (Ctrl Enter) · Backspace or Esc go back to the folder · Enter selects the first result.
-- The folder button in the box switches between searching subfolders and filtering this folder only.
-- Hidden items are left out unless **Show hidden items** is on.
-- The first search of a big folder reads it (results show while it does; all of C: takes a few minutes the first time).
-  After that Vexa keeps the list up to date by watching for changes, and saves it, so the next search is instant.
-- **Search inside files**: the page-with-magnifier button in the box searches the text in files instead of their names
-  (text, code, Word, Excel, PowerPoint and OpenDocument text; binary files are skipped). The **Match** column shows the
-  line that matched with the words marked; hover it to see where (line, paragraph, slide or sheet row).
-- **Refine**: the button next to the search box narrows the folder or the results by type (folders, documents, images,
-  videos, music, code, archives, fonts), size and date modified. The status bar shows what's applied, with **Clear**.
-
-## Vexa Quick Look
-
-Press **Space** on a file for a large preview over the list; Space or Esc closes it, Enter opens the file.
-↑ ↓ go to the other files (the selection follows), ← → turn the slides of a presentation.
-
-- **Word** documents (.docx, .odt) as a page with headings and lists, **Excel** workbooks as a grid with sheet tabs,
-  **PowerPoint** slides one at a time. Text and layout only: pictures, charts and formatting are left out.
-- **Fonts** (.ttf, .otf, .woff, .woff2): the alphabet and a sample sentence at several sizes.
-- **Markdown** as a page (scripts removed, pictures from the file's own folder only; web links open in Auralis).
-- **3D models**: glTF/GLB, FBX, OBJ (with its .mtl), STL, PLY, Collada (.dae), 3MF, USDZ, 3DS and BVH. Drag to turn,
-  wheel to zoom, right-drag to pan. Animations play (pick one when there are several); files with bones and no mesh
-  (motion capture, BVH) show the skeleton moving, and a button shows the skeleton of a rigged model.
-- Images, video, music, PDFs, text and code as in the side preview, larger; folders show their size.
-- The side preview shows Office files and fonts too, with a **Quick Look** button.
-
-## Vexa image viewer
-
-Double-click an image: it fills the window, and ←/→ go through every image in the folder (or in the search results).
-Wheel or +/− zoom (at the mouse), 0 fits, 1 shows 100 %, drag to move, double-click toggles. R / Shift R rotate,
-Space slideshow, F full screen, Delete to the Recycle Bin, Enter opens in the default app, Esc goes back.
-JPEG, PNG, GIF, WebP, AVIF, BMP, SVG and ICO directly; TIFF and HEIC through Windows (if its codec is installed).
-Works inside archives too. **Open in Lumora** moves it to the image viewer app.
-
-## Vexa PDF viewer
-
-Double-click a PDF to read it inside Vexa: pages and thumbnails, zoom, find (Ctrl F), rotate and print come from
-Chromium's own PDF viewer. **Open in Docura**, **Open in Auralis** and **Default app** are in the bar above it; Esc (or Backspace,
-Alt ←) goes back to the folder. The preview pane shows the pages too, also for PDFs inside archives.
-Web links in a PDF open in Auralis.
-
-## Vexa copying, menus and network
-
-- **Progress**: copying, moving, deleting and archive work show as a pill in the status bar (a small ring and
-  "2 jobs · 58%"). It opens a list of jobs, one tile each: progress, speed, time left, **Pause** and **Cancel** (a
-  cancelled copy keeps what finished and removes the half-copied file), plus **Pause all** and **Clear finished**.
-  The list opens by itself when a job starts or fails; click outside it or press Esc to close it.
-- **Right-click menu**: Open, **Open with** (Facet's apps, the default app, Windows' "Choose another app…"),
-  a **Zyvera** submenu (extract, test, add to archive), a row of icons for cut, copy, rename and delete, copy path.
-  Arrow keys, Enter, → into submenus, ← and Esc back.
-- **Network** (in the sidebar): mapped drives with free space, computers on the network, saved locations.
-  **Map network drive** and **Add network location**. Type `\\computer` in the address bar to see its shared folders.
-
-## Vexa: undo, clashes, Recycle Bin, space
-
-- **Ctrl Z** undoes the last file change in that window: rename, move, copy, new folder or file, shortcut, delete to
-  the Recycle Bin (up to 50 steps). Permanent deletes and replaced files can't be undone.
-- **Delete** sends to the Recycle Bin. **Shift Delete**, or Shift-click on any delete button, asks to delete for good.
-- **Name clashes** when copying or moving: one item at a time, both sides with preview, size and date (newer and
-  bigger marked): **Replace** (folders merge), **Keep both**, **Skip**, and "Do this for the others".
-- **Recycle Bin** in the sidebar: what was deleted, from where and when; restore, delete for good, empty. Drop files
-  on it to delete them.
-- **Show what takes space** (folder, drive or empty-space menu): a treemap of the folder; click to go in, right-click
-  to open or delete. **Find duplicates** compares contents, keeps one of each and recycles the rest.
-- **Folder sizes** in the list (palette: "Show folder sizes"), counted in the background.
-
-## Vexa: organising
-
-- **Batch rename**: select several items and press F2. Find and replace (or a pattern), case, numbers, date,
-  extension, with a preview that marks names that clash or aren't allowed. Undo puts all the names back.
-- **Colour tags**: right-click → Tag. Tags show as a dot by the name and in the sidebar, where a tag lists everything
-  that has it; drop files on a tag to tag them. They follow the files when Vexa moves or renames them.
-- **Add to sidebar** (right-click a folder) stars it at the top of the sidebar.
-- **Per-folder view**: list or grid and sort order are remembered for each folder.
-- **Type to select**: type the start of a name; the same letter again steps through the matches.
-- **Icons**: apps, shortcuts and folders with their own icon show Windows' icon.
-- **Checksums** in Properties (SHA-256, SHA-1, MD5), with a box to paste one and compare.
-- **Right-click menus** on the sidebar (open in a new tab or window, Properties, Empty Recycle Bin…) and in every text
-  field, the address bar included (**Paste and go**).
-
-## Vexa: finding, comparing, looks
-
-- **Home** shows the files you opened lately (Windows' Recent list) and the folders you open most; fold it away with
-  its title. Right-click a card to open its folder or drop it from the list.
-- **Saved searches**: search a folder, then the bookmark button in the search box puts the search in the sidebar.
-  Click it to run it again (same folder, words, "inside files" and Refine choices); right-click to remove it.
-- **Several items selected**: a row under the toolbar to Tag, Zip, Move to… or Copy to… (folders you use often, your
-  places, or one you pick). The undo button's arrow lists the last steps; pick one to undo back to it.
-- **Click to rename**: click the name of a selected item, wait a moment, and it turns into a box, as in Explorer.
-- **Change icon…** (right-click a folder or shortcut): Windows' own icon sets, or any .ico, .exe or .dll. "Use
-  default" puts the original back. Shortcuts show their target's icon, with the shortcut arrow.
-- **Previews** in the side pane and Quick Look: archives as a folder tree (files, folders, unpacked size), any other
-  file as hex, 3D models with **Keep in place** (an animation plays without walking out of view). Photos show their
-  size, camera, lens, exposure, date taken and a link to the place on a map (OpenStreetMap, opened only when you
-  click it); videos and music show their length.
-- **Compare with…** (folder or empty-space menu; with two panes, compares them): both folders side by side, matched
-  by name through every subfolder, marked newer, only here, different or the same. Copy ticked items either way, or
-  **Mirror** one side onto the other (what's only on the other side goes to the Recycle Bin, after you confirm).
-- **Git**: in a folder that's in a repository (and with git installed), changed files are coloured and a Git column
-  says Modified, Added, Untracked… with the branch at its top. **Open in Terminal** opens Windows Terminal (or
-  PowerShell) in the folder.
-- **Folder colour** (right-click one or more folders) tints their icons. **Gallery** (third view button) shows big
-  pictures without names; folders and other files keep theirs.
-- **Network** remembers the computers it found, so it opens at once and keeps looking in the background.
-- **Open folders in Vexa** (Settings → Files, installed app): folders and drives opened from the desktop or other apps
-  open in Vexa instead of Explorer, for your Windows account. Win+E and special folders (Control Panel, Recycle Bin)
-  stay with Explorer. Turning it off, or uninstalling Facet, gives folders back to Explorer.
-
-## Zyvera, Lumora, Docura
-
-The archive manager, image viewer and PDF viewer as apps of their own (Start menu, taskbar, "Open with"). They're the
-same viewers Vexa uses, so everything above applies. Zyvera opened on its own offers **Open archive**, **Pack files…** and
-**Pack a folder…** (or drop files on it); it stays inside its archive, and folders outside it open in Vexa.
-Lumora opens the other images in the same folder; Docura opens each PDF in its own window (Ctrl O opens another).
+Pages and thumbnails, zoom, find (Ctrl F), rotate and print come from Chromium's own PDF viewer. Each PDF opens in its own
+window (Ctrl O opens another). Web links in a PDF open in Auralis.
 
 ## Sonora
 
@@ -309,9 +174,7 @@ Ctrl L address bar · Ctrl F find · Ctrl R reload · Alt ←/→ back/forward �
 **Veyra:** Space/K play · ←/→ 5 s (Shift: 30 s) · J/L 10 s · ↑/↓ volume · M mute · F full screen · N/P next/previous ·
 [ ] speed · S subtitles · I file info · 0–9 jump to 0–90 % · Ctrl O open
 
-**Vexa:** Enter open (PDFs and images open in the viewer; Esc closes it) · Backspace / Alt ↑ up · Alt ←/→ back/forward · Ctrl L type a path · Ctrl F search ·
-Ctrl Enter open file location (search results) · F2 rename · Delete Recycle Bin · Ctrl C/X/V copy, cut, paste · Ctrl Shift N new folder ·
-Ctrl Shift C copy path · Space Quick Look · F5 refresh · PageUp/PageDown, Home/End · type to jump
+**Zyvera:** Enter open · Backspace / Alt ↑ up · F2 rename · Delete delete from the archive · Ctrl A select all · F5 refresh
 
 **Sonora:** Space play · Ctrl ←/→ previous/next · ←/→ 10 s · Ctrl ↑/↓ volume · M mute · S shuffle · R repeat · Ctrl F search the library
 
@@ -342,9 +205,8 @@ transport-stream video goes to Veyra, TypeScript goes to Devora.
 src/main            Main process: app identity, windows, settings shared across apps
 src/main/browser    Auralis: sessions, adblocker pipeline, downloads, history, bookmarks, permissions
 src/main/media.ts   ffprobe/FFmpeg, the facet-media:// protocol (files, streams, subtitles, thumbnails)
-src/main/fs.ts      File operations for Vexa (and file pickers)
-src/main/archive.ts Archives for Vexa; 7-Zip (WASM) runs in archiveWorker.ts, a utility process
-src/main/search.ts  Vexa's search; the name index runs in searchWorker.ts, a utility process
+src/main/fs.ts      File operations the apps share, and file pickers
+src/main/archive.ts Archives for Zyvera; 7-Zip (WASM) runs in archiveWorker.ts, a utility process
 src/main/editor.ts  Devora: encodings, search, folder watching, terminals (node-pty)
 src/main/drm.ts     Widevine setup (castlabs)
 src/preload         The typed bridge between the UI and the system (window.facet)
@@ -360,7 +222,7 @@ scripts             Icon rendering, installer script generator, VMP-signing hook
 2. Browser: private browsing, adblocker, downloads, bookmarks ✅
 3. Separate apps, one installer, player, file manager, Widevine DRM ✅
 4. Code editor: Monaco, file tree, terminal, search, Markdown preview ✅
-5. More in Vexa: archives and archive manager ✅, PDF ✅, images ✅, fast search ✅, Office previews; Git in Devora
+5. Archive manager ✅, PDF viewer ✅, image viewer ✅; Git in Devora
 6. Proxy/VPN
 
 ## Facet launcher
@@ -371,7 +233,7 @@ scripts             Icon rendering, installer script generator, VMP-signing hook
   **Win+Alt+Space** (then Ctrl+Alt+Space); Settings shows which one it got.
 - Type to find an app (by name or by what it does: "pdf", "music") or a recent file; ↑ ↓ ← → move, Enter opens,
   Esc closes. Delete removes the highlighted recent item.
-- **Recent**: folders you opened in Vexa, archives in Zyvera, projects and files in Devora, PDFs in Docura, images
+- **Recent**: archives you opened in Zyvera, projects and files in Devora, PDFs in Docura, images
   in Lumora, videos in Veyra and music in Sonora (`%APPDATA%\Facet\recent.json`, at most 15 per app). Auralis and
   Elaris add nothing. Turn it off or clear it in Facet's settings.
 - **Settings** (in the launcher's footer or the tray menu): appearance for every app, start with Windows (off by
