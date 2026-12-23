@@ -39,6 +39,10 @@ import { CompressDialog, PasswordDialog } from './ArchiveDialogs'
 type SortKey = 'name' | 'size' | 'type' | 'modified'
 
 const SEP = '\\'
+/** The table's row and heading heights (.zy-row, .zy-head), and the rows drawn beyond what's in view. */
+const ROW = 30
+const HEAD = 32
+const EXTRA = 12
 const nameOf = (p: string): string => p.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || p
 const parentOf = (p: string): string => p.replace(/[\\/][^\\/]*$/, '')
 const dateFmt = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' })
@@ -251,7 +255,38 @@ export default function ArchiverApp() {
     }
     return [...entries].sort((a, b) => dirFirst(a, b) || by[sort.key](a, b) * (sort.asc ? 1 : -1) || collator.compare(a.name, b.name))
   }, [entries, sort])
-  const selectedEntries = shown.filter((e) => selected.has(e.path))
+  const selectedEntries = useMemo(() => shown.filter((e) => selected.has(e.path)), [shown, selected])
+
+  // Only the rows in view are drawn: a folder of 20,000 files would take many seconds otherwise.
+  const tableRef = useRef<HTMLElement>(null)
+  const [view, setView] = useState({ first: 0, count: 60 })
+  const measureView = useCallback((): void => {
+    const t = tableRef.current
+    if (!t) return
+    const first = Math.max(0, Math.floor(t.scrollTop / ROW) - EXTRA)
+    const count = Math.ceil(t.clientHeight / ROW) + 2 * EXTRA
+    setView((v) => (v.first === first && v.count === count ? v : { first, count }))
+  }, [])
+  useEffect(() => {
+    const t = tableRef.current
+    if (!t) return
+    const seen = new ResizeObserver(measureView)
+    seen.observe(t)
+    return () => seen.disconnect()
+  }, [archive, measureView])
+  useEffect(() => {
+    tableRef.current?.scrollTo({ top: 0 })
+  }, [dir])
+  useEffect(measureView, [shown, measureView])
+  // The item being named (a new folder can land far down the list) is brought into view.
+  useEffect(() => {
+    const t = tableRef.current
+    const at = renaming ? shown.findIndex((e) => e.path === renaming) : -1
+    if (!t || at < 0) return
+    const top = at * ROW
+    if (top < t.scrollTop) t.scrollTop = top
+    else if (top + ROW + HEAD > t.scrollTop + t.clientHeight) t.scrollTop = top + ROW + HEAD - t.clientHeight
+  }, [renaming, shown])
   const selectedSize = selectedEntries.reduce((n, e) => n + e.size, 0)
 
   const click = (e: FileEntry, ev: React.MouseEvent): void => {
@@ -607,8 +642,11 @@ export default function ArchiverApp() {
           </aside>
           <section
             className={`zy-table${dropHint ? ' dropping' : ''}`}
+            ref={tableRef}
+            onScroll={measureView}
             role="grid"
             aria-label="Files in the archive"
+            aria-rowcount={shown.length + 1}
             onContextMenu={(e) => e.target === e.currentTarget && rowMenu(e, null)}
             onMouseDown={(e) => e.target === e.currentTarget && setSelected(new Set())}
           >
@@ -620,7 +658,8 @@ export default function ArchiverApp() {
             </div>
             {error && <p className="zy-empty field-error">{error}</p>}
             {!error && !loading && shown.length === 0 && <p className="zy-empty">This folder is empty.{editable ? ' Drop files here to add them.' : ''}</p>}
-            {shown.map((e) => {
+            <div className="zy-rows" role="rowgroup" style={{ height: shown.length * ROW, paddingTop: Math.min(view.first, shown.length) * ROW }}>
+            {shown.slice(view.first, view.first + view.count).map((e, i) => {
               const kind = kindOf(e)
               const Icon = KIND_ICON[kind]
               return (
@@ -628,6 +667,7 @@ export default function ArchiverApp() {
                   key={e.path}
                   className={`zy-row${selected.has(e.path) ? ' selected' : ''}`}
                   role="row"
+                  aria-rowindex={view.first + i + 2}
                   aria-selected={selected.has(e.path)}
                   draggable={renaming !== e.path}
                   onMouseDown={(ev) => ev.button === 0 && click(e, ev)}
@@ -664,6 +704,7 @@ export default function ArchiverApp() {
                 </div>
               )
             })}
+            </div>
             {dropHint && <div className="zy-drop-hint">{dropHint}</div>}
           </section>
         </div>

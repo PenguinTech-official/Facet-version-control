@@ -41,7 +41,13 @@ function decode(buf: Buffer): { text: string; encoding: Encoding } | null {
   }
 }
 
-function encode(text: string, encoding: Encoding): Buffer {
+/** Windows-1252's own characters (0x80-0x9f): Node's "latin1" would write "€" as "¬" and break curly quotes. */
+const CP1252 = new Map<number, number>(
+  [...new TextDecoder('windows-1252').decode(Uint8Array.from({ length: 32 }, (_, i) => 0x80 + i))].map((c, i) => [c.codePointAt(0)!, 0x80 + i])
+)
+
+/** null: the text has characters this encoding can't hold. */
+function encode(text: string, encoding: Encoding): Buffer | null {
   switch (encoding) {
     case 'utf8bom':
       return Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from(text, 'utf8')])
@@ -52,8 +58,16 @@ function encode(text: string, encoding: Encoding): Buffer {
       b.swap16()
       return Buffer.concat([Buffer.from([0xfe, 0xff]), b])
     }
-    case 'latin1':
-      return Buffer.from(text, 'latin1')
+    case 'latin1': {
+      const out = Buffer.alloc(text.length)
+      for (let i = 0; i < text.length; i++) {
+        const c = text.charCodeAt(i)
+        const b = CP1252.get(c) ?? (c < 0x80 || (c >= 0xa0 && c <= 0xff) ? c : -1)
+        if (b < 0) return null
+        out[i] = b
+      }
+      return out
+    }
     default:
       return Buffer.from(text, 'utf8')
   }
@@ -84,11 +98,13 @@ function friendly(err: unknown): string {
   return (err as Error).message
 }
 
-async function writeText(path: string, text: string, encoding: Encoding): Promise<{ ok: true; mtime: number } | { ok: false; error: string }> {
+/** encoding in the answer: it was saved as this instead, since the file's own can't hold every character typed. */
+async function writeText(path: string, text: string, encoding: Encoding): Promise<{ ok: true; mtime: number; encoding?: Encoding } | { ok: false; error: string }> {
   try {
+    const data = encode(text, encoding)
     // Written in place (not replaced), so links, permissions and file identity are kept.
-    await writeFile(path, encode(text, encoding))
-    return { ok: true, mtime: (await stat(path)).mtimeMs }
+    await writeFile(path, data ?? Buffer.from(text, 'utf8'))
+    return { ok: true, mtime: (await stat(path)).mtimeMs, ...(data ? {} : { encoding: 'utf8' as const }) }
   } catch (err) {
     return { ok: false, error: friendly(err) }
   }
@@ -283,7 +299,9 @@ async function createTerminal(sender: WebContents, cwd: string, cols: number, ro
       rows: Math.max(2, Math.min(200, rows)),
       cwd: cwd && existsSync(cwd) ? cwd : app.getPath('home'),
       env,
-      useConpty: true
+      useConpty: true,
+      // Ends programs without node-pty's helper, which would run Facet.exe as Node (switched off in the installed app).
+      useConptyDll: true
     })
     const id = nextTerm++
     terms.set(id, { pty: proc, sender })

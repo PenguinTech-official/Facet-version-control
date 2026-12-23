@@ -217,11 +217,14 @@ function ffmpegResponse(args: string[], type: string): Response {
     running.delete(proc)
     if (code && code !== 255) console.warn('[media] ffmpeg exited', code, stderr.split('\n').slice(-4).join(' | '))
   })
-  const stream = new ReadableStream({
+  // FFmpeg is held back when the player has enough: a big file is repackaged far faster than it plays, and all of
+  // it would pile up in memory.
+  const stream = new ReadableStream<Uint8Array>({
     start(controller) {
       proc.stdout!.on('data', (chunk: Buffer) => {
         try {
           controller.enqueue(new Uint8Array(chunk))
+          if ((controller.desiredSize ?? 0) <= 0) proc.stdout!.pause()
         } catch {
           proc.kill('SIGKILL')
         }
@@ -234,10 +237,13 @@ function ffmpegResponse(args: string[], type: string): Response {
         }
       })
     },
+    pull() {
+      proc.stdout!.resume()
+    },
     cancel() {
       proc.kill('SIGKILL')
     }
-  })
+  }, new ByteLengthQueuingStrategy({ highWaterMark: 8 * 1024 * 1024 }))
   return new Response(stream, { headers: { ...CORS, 'Content-Type': type, 'Cache-Control': 'no-store' } })
 }
 

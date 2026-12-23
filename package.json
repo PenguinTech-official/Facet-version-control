@@ -2,7 +2,7 @@
   "name": "facet",
   "productName": "Facet",
   "version": "0.3.0",
-  "description": "Facet: Auralis (browser), Veyra (video player), Vexa (file manager), Devora (code editor), Zyvera (archives), Lumora (images), Docura (PDF), Sonora (music) and Elaris (email). Separate apps, one install.",
+  "description": "Facet: Auralis (browser), Veyra (video player), Devora (code editor), Zyvera (archives), Lumora (images), Docura (PDF), Sonora (music) and Elaris (email). Separate apps, one install.",
   "main": "./out/main/index.js",
   "private": true,
   "scripts": {
@@ -120,7 +120,7 @@
       "createStartMenuShortcut": false,
       "installerIcon": "resources/icon.ico",
       "uninstallerIcon": "resources/icon.ico",
-      "uninstallDisplayName": "Facet (Auralis, Veyra, Vexa, Devora and more)",
+      "uninstallDisplayName": "Facet (Auralis, Veyra, Devora, Elaris and more)",
       "artifactName": "Facet-Setup-${version}.exe",
       "include": "build/installer.nsh",
       "license": "build/license.txt",
@@ -135,5 +135,10 @@
         "releaseType": "release"
       }
     ]
+  },
+  "overrides": {
+    "electron-updater": {
+      "semver": "^7.8.6"
+    }
   }
 }

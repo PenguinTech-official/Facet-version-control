@@ -6205,6 +6205,11 @@ button.status-item:hover,
   padding: 0 8px 12px;
 }
 
+/* As tall as every row; only those in view are in it (ArchiverApp's ROW is .zy-row's height). */
+.zy-rows {
+  box-sizing: border-box;
+}
+
 .zy-table.dropping {
   outline: 2px dashed color-mix(in srgb, var(--accent) 70%, transparent);
   outline-offset: -6px;

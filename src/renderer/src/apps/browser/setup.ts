@@ -48,7 +48,7 @@ function keepClosedTabs(): void {
     if (Array.isArray(saved)) {
       const closed = saved
         .filter((c): c is ClosedTab => !!c && typeof c === 'object' && typeof c.url === 'string' && /^https?:/.test(c.url) && typeof c.title === 'string')
-        .slice(0, 25)
+        .slice(0, 300)
         .map((c) => ({ url: c.url, title: c.title, favicon: typeof c.favicon === 'string' ? c.favicon : undefined, pinned: c.pinned === true }))
       useStore.setState({ closed })
     }
@@ -97,6 +97,12 @@ export async function setupBrowserWindow(): Promise<void> {
   if (!privateWindow) {
     startSessionSave()
     keepClosedTabs()
+    // The other tabs from last time aren't lost: Ctrl Shift T brings them back, pinned ones first.
+    if (session && session.tabs.length > 1) {
+      const at = Math.min(Math.max(session.active, 0), session.tabs.length - 1)
+      const others = session.tabs.filter((_, i) => i !== at).map((t) => ({ url: t.url, title: t.title, favicon: t.favicon, pinned: t.pinned }))
+      useStore.setState((s) => ({ closed: [...others.sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned)), ...s.closed].slice(0, Math.max(25, others.length)) }))
+    }
   }
 
   startDownloadsSync()

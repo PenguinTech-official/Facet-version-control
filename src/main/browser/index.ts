@@ -174,20 +174,25 @@ function applySecureDns(on: boolean): void {
 
 // ---------- pages ----------
 
+/** Pop-up windows, and the Auralis window whose tab opened them: their links open there. */
+const popupHosts = new Map<number, WebContents>()
+
 function sendOpenTab(from: WebContents, req: OpenTabRequest): void {
-  const host = from.hostWebContents ?? BrowserWindow.getFocusedWindow()?.webContents
+  const host = from.hostWebContents ?? popupHosts.get(from.id)
   if (host && !host.isDestroyed()) host.send(BROWSER_IPC.openTab, req)
 }
 
 function contextMenu(wc: WebContents, p: Electron.ContextMenuParams): void {
   const isPrivate = wc.session === incognito
+  // From a Tor or proxy window, a private window would take another road (straight out, unless private tabs use Tor).
+  const noPrivate = isPrivate || wc.session === viaTor || wc.session === viaProxy
   const items: MenuItemConstructorOptions[] = []
   const open = (url: string, priv: boolean): void => sendOpenTab(wc, { url, private: priv, background: false })
 
   if (p.linkURL) {
     items.push(
       { label: 'Open link in new tab', click: () => sendOpenTab(wc, { url: p.linkURL, private: isPrivate, background: true }) },
-      ...(isPrivate ? [] : [{ label: 'Open link in private window', click: () => open(p.linkURL, true) }]),
+      ...(noPrivate ? [] : [{ label: 'Open link in private window', click: () => open(p.linkURL, true) }]),
       { label: 'Copy link address', click: () => clipboard.writeText(p.linkURL) },
       { type: 'separator' }
     )
@@ -236,6 +241,33 @@ function contextMenu(wc: WebContents, p: Electron.ContextMenuParams): void {
   Menu.buildFromTemplate(items).popup()
 }
 
+/**
+ * A pop-up has no address bar, so its title bar starts with the site it's really on: a fake sign-in window can't pass
+ * for the real one. A long name keeps its end, which is the part that says whose site it is.
+ */
+function showAddress(win: BrowserWindow): void {
+  const page = win.webContents
+  const update = (): void => {
+    if (win.isDestroyed()) return
+    let site = 'about:blank'
+    try {
+      const u = new URL(page.getURL())
+      if (u.host) site = `${u.protocol === 'https:' ? '' : 'Not secure: '}${u.host.length > 48 ? '…' + u.host.slice(-47) : u.host}`
+    } catch {
+      /* not loaded yet */
+    }
+    const title = page.getTitle().replace(/\s+/g, ' ').trim()
+    win.setTitle(title && title !== page.getURL() ? `${site}  |  ${title}` : site)
+  }
+  win.on('page-title-updated', (e) => {
+    e.preventDefault()
+    update()
+  })
+  page.on('did-navigate', update)
+  page.on('did-finish-load', update)
+  update()
+}
+
 /** Every page in a browser session (tabs and the popups they open) gets the same hardening and behaviour. */
 function setupPage(wc: WebContents): void {
   wc.setWebRTCIPHandlingPolicy(webRtcPolicy(wc))
@@ -249,6 +281,14 @@ function setupPage(wc: WebContents): void {
           autoHideMenuBar: true,
           width: 520,
           height: 680,
+          // Always a normal window with a title bar: that's where its address shows (see showAddress).
+          frame: true,
+          titleBarStyle: 'default',
+          transparent: false,
+          kiosk: false,
+          fullscreen: false,
+          alwaysOnTop: false,
+          skipTaskbar: false,
           webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false }
         }
       }
@@ -257,6 +297,15 @@ function setupPage(wc: WebContents): void {
       sendOpenTab(wc, { url, private: wc.session === incognito, background: disposition === 'background-tab' })
     }
     return { action: 'deny' }
+  })
+
+  wc.on('did-create-window', (win) => {
+    const host = wc.hostWebContents ?? popupHosts.get(wc.id)
+    const popup = win.webContents
+    const popupId = popup.id
+    if (host) popupHosts.set(popupId, host)
+    popup.once('destroyed', () => popupHosts.delete(popupId))
+    showAddress(win)
   })
 
   wc.on('context-menu', (_e, params) => contextMenu(wc, params))

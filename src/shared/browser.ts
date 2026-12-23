@@ -163,7 +163,7 @@ export interface CertProblem {
   selfSigned: boolean
 }
 
-export type DownloadAction = 'cancel' | 'pause' | 'resume' | 'open' | 'remove'
+export type DownloadAction = 'cancel' | 'pause' | 'resume' | 'open' | 'show' | 'remove'
 
 /** Turns what the user typed into a URL: an address if it looks like one, otherwise a search. */
 export function toUrl(input: string, engine: SearchEngineId): string {

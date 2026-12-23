@@ -217,3 +217,63 @@ export function providerOf(email: string): Provider {
   for (const [id, p] of Object.entries(PROVIDERS)) if (p.domains.includes(domain)) return id as Provider
   return 'custom'
 }
+
+/** "Doe, John" <john@example.com>: names with commas and such are quoted, so they stay one address. */
+export function formatAddress(a: { name: string; address: string }): string {
+  if (!a.name) return a.address
+  const name = a.name.replace(/[\r\n]+/g, ' ')
+  return `${/[,;:<>()@"\\\[\]]/.test(name) ? `"${name.replace(/(["\\])/g, '\\$1')}"` : name} <${a.address}>`
+}
+
+/**
+ * The addresses typed in a To, Cc or Bcc field, separated by commas or semicolons (not those inside quotes or <>).
+ * "Doe, John <john@example.com>" without quotes is understood too. bad: what isn't an address.
+ */
+export function parseAddresses(text: string): { list: { name: string; address: string }[]; bad: string[] } {
+  const parts: string[] = []
+  let cur = ''
+  let quoted = false
+  let angle = false
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i]
+    if (quoted && c === '\\') {
+      cur += c + (text[++i] ?? '')
+      continue
+    }
+    if (c === '"') quoted = !quoted
+    else if (!quoted && c === '<') angle = true
+    else if (!quoted && c === '>') angle = false
+    if ((c === ',' || c === ';' || c === '\n') && !quoted && !angle) {
+      parts.push(cur.trim())
+      cur = ''
+    } else cur += c
+  }
+  parts.push(cur.trim())
+  const list: { name: string; address: string }[] = []
+  const bad: string[] = []
+  let waiting = '' // "Doe" of "Doe, John <…>"
+  for (const p of parts.filter(Boolean)) {
+    const m = /^(.*?)\s*<\s*([^<>\s]+)\s*>$/.exec(p)
+    const address = m ? m[2] : p
+    if (!/^[^\s@<>",;]+@[^\s@<>",;]+$/.test(address)) {
+      if (waiting) bad.push(waiting)
+      waiting = p
+      continue
+    }
+    let name = m ? m[1].trim() : ''
+    if (/^".*"$/.test(name)) name = name.slice(1, -1).replace(/\\(.)/g, '$1')
+    if (waiting && name) name = `${waiting}, ${name}`
+    else if (waiting) bad.push(waiting)
+    waiting = ''
+    list.push({ name, address })
+  }
+  if (waiting) bad.push(waiting)
+  return { list, bad }
+}
+
+/** Programs, scripts, shortcuts, disk images, macro documents and web pages: opening one can do harm. */
+const RISKY = new Set(
+  ('exe com scr pif bat cmd ps1 psm1 psd1 vbs vbe js jse mjs wsf wsh hta msi msp mst msix msixbundle appx appxbundle appinstaller application lnk url website scf inf reg jar jnlp cpl dll sys ocx chm hlp gadget py pyw rb pl sh ' +
+    'iso img vhd vhdx one onepkg docm dotm xlsm xltm xlam xll xlsb pptm potm ppam ppsm sldm slk iqy settingcontent-ms library-ms search-ms diagcab html htm xhtml shtml mht mhtml svg').split(' ')
+)
+export const isRiskyFile = (name: string): boolean => RISKY.has((name.split('.').pop() ?? '').trim().toLowerCase())

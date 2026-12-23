@@ -215,7 +215,7 @@ const api = {
 
   editor: {
     read: (path: string): Promise<ReadResult> => ipcRenderer.invoke(EDITOR_IPC.read, path),
-    write: (path: string, text: string, encoding: Encoding): Promise<{ ok: true; mtime: number } | { ok: false; error: string }> =>
+    write: (path: string, text: string, encoding: Encoding): Promise<{ ok: true; mtime: number; encoding?: Encoding } | { ok: false; error: string }> =>
       ipcRenderer.invoke(EDITOR_IPC.write, path, text, encoding),
     saveDialog: (defaultPath?: string): Promise<string | null> => ipcRenderer.invoke(EDITOR_IPC.saveDialog, defaultPath),
     listFiles: (root: string): Promise<string[]> => ipcRenderer.invoke(EDITOR_IPC.listFiles, root),

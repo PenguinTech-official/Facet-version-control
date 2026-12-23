@@ -1,7 +1,7 @@
 import { app, BrowserWindow, dialog, ipcMain, net, safeStorage, shell } from 'electron'
 import { randomBytes } from 'node:crypto'
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
-import { basename, join } from 'node:path'
+import { mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { basename, extname, join } from 'node:path'
 import { ImapFlow, type FetchMessageObject, type ListResponse } from 'imapflow'
 import { simpleParser, type ParsedMail, type AddressObject } from 'mailparser'
 import nodemailer from 'nodemailer'
@@ -9,6 +9,8 @@ import MailComposer from 'nodemailer/lib/mail-composer'
 import {
   MAIL_IPC,
   PROVIDERS,
+  isRiskyFile,
+  parseAddresses,
   type Account,
   type AccountInput,
   type Address,
@@ -25,6 +27,7 @@ import {
 } from '@shared/mail'
 import { JsonFile } from './jsonFile'
 import * as cache from './mailCache'
+import { INTERNET, putMark } from './webMark'
 import { refresh, signIn, type OAuthKind } from './oauth'
 
 /**
@@ -331,6 +334,22 @@ async function serverSearch(id: string, folder: string, q: string): Promise<List
 /** The last opened messages, parsed (their attachments can be saved without downloading again). */
 const parsedCache = new Map<string, ParsedMail>()
 
+/**
+ * Reads a message. mailparser's own HTML-to-text step is skipped: a message made for it (HTML nested thousands deep)
+ * can hang it. Where plain text is wanted from an HTML message, the UI takes it from the page.
+ */
+const parseMail = (source: Buffer): Promise<ParsedMail> => simpleParser(source, { skipHtmlToText: true })
+
+/** An attachment's name as a file name: no characters Windows can't use, and none that hide the real ending. */
+function safeName(name: string | undefined, index: number): string {
+  const clean = basename((name ?? '').replace(/[\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g, '').replace(/[<>:"|?*\x00-\x1f]/g, '_'))
+    .replace(/[. ]+$/, '')
+    .trim()
+  const ok = clean && !/^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i.test(clean) ? clean : `attachment-${index + 1}${extname(clean)}`
+  const ext = extname(ok).slice(0, 20)
+  return ok.length > 150 ? ok.slice(0, 150 - ext.length) + ext : ok
+}
+
 /** A fetched message (with its source), parsed. */
 function full(m: FetchMessageObject, parsed: ParsedMail): MessageFull {
   const list = (a: AddressObject | AddressObject[] | undefined): Address[] => (Array.isArray(a) ? a : a ? [a] : []).flatMap((x) => x.value.map((v) => ({ name: v.name ?? '', address: v.address ?? '' })))
@@ -343,7 +362,7 @@ function full(m: FetchMessageObject, parsed: ParsedMail): MessageFull {
     text: parsed.text ?? '',
     messageId: parsed.messageId ?? '',
     references: Array.isArray(refs) ? refs : refs ? [refs] : [],
-    attachmentList: parsed.attachments.map((a, index) => ({ index, filename: a.filename || `attachment-${index + 1}`, size: a.size, contentType: a.contentType }))
+    attachmentList: parsed.attachments.map((a, index) => ({ index, filename: safeName(a.filename, index), size: a.size, contentType: a.contentType }))
   }
 }
 
@@ -354,7 +373,7 @@ async function message(id: string, folder: string, uid: number): Promise<Message
       const out = await inFolder(id, folder, async (c) => {
         const m = await c.fetchOne(String(uid), { uid: true, source: true, envelope: true, flags: true, bodyStructure: true }, { uid: true })
         if (!m || !m.source) throw new Error('That message is gone.')
-        const parsed = await simpleParser(m.source)
+        const parsed = await parseMail(m.source)
         const key = `${id}|${folder}|${uid}`
         parsedCache.delete(key)
         parsedCache.set(key, parsed)
@@ -408,7 +427,7 @@ async function syncInbox(id: string): Promise<void> {
       const batch = want.slice(i, i + 10)
       // source fetches with BODY.PEEK: saving a message doesn't mark it read.
       const msgs = await inFolder(id, 'INBOX', (c) => c.fetchAll(batch.join(','), { uid: true, source: true, envelope: true, flags: true, bodyStructure: true, internalDate: true }, { uid: true }))
-      for (const m of msgs) if (m.source) await cache.saveMessage(id, 'INBOX', full(m, await simpleParser(m.source)))
+      for (const m of msgs) if (m.source) await cache.saveMessage(id, 'INBOX', full(m, await parseMail(m.source)))
       await new Promise((r) => setTimeout(r, 50))
     }
   } finally {
@@ -437,7 +456,7 @@ async function attachmentOf(id: string, folder: string, uid: number, index: numb
   }
   const a = parsed?.attachments[index]
   if (!a) throw new Error('That attachment is gone.')
-  return { name: basename(a.filename || `attachment-${index + 1}`), content: a.content }
+  return { name: safeName(a.filename, index), content: a.content }
 }
 
 // ---------- sending ----------
@@ -482,10 +501,15 @@ async function deliver(acc: Account, envelope: { from: string; to: string[] }, r
 async function send(d: Draft): Promise<{ queued: boolean }> {
   const acc = accounts.find((a) => a.id === d.accountId)
   if (!acc) throw new Error('Pick an account to send from.')
-  const split = (s: string): string[] => s.split(/[,;]/).map((x) => x.trim()).filter(Boolean)
-  const to = split(d.to)
-  const cc = split(d.cc)
-  const bcc = split(d.bcc)
+  const read = (s: string): Address[] => {
+    const { list, bad } = parseAddresses(s)
+    if (bad.length) throw new Error(`“${bad[0].slice(0, 80)}” isn't an e-mail address.`)
+    return list
+  }
+  const to = read(d.to)
+  const cc = read(d.cc)
+  const bcc = read(d.bcc)
+  const everyone = [...to, ...cc, ...bcc].map((a) => a.address)
   if (!to.length && !cc.length && !bcc.length) throw new Error('Add someone to send it to.')
   const { text, html } = bodies(d)
   // A logo pasted into a signature goes along as an attachment shown in the message (cid:): many mail apps
@@ -509,7 +533,7 @@ async function send(d: Draft): Promise<{ queued: boolean }> {
   }
   // Bcc stays out of the headers; it's only in the envelope.
   const raw = await new MailComposer(mail).compile().build()
-  const envelope = { from: acc.email, to: [...to, ...cc, ...bcc] }
+  const envelope = { from: acc.email, to: everyone }
   if (net.isOnline()) {
     try {
       await deliver(acc, envelope, raw)
@@ -519,7 +543,7 @@ async function send(d: Draft): Promise<{ queued: boolean }> {
       if (!isNetError(err)) throw err
     }
   }
-  await queue(acc, envelope, raw, d.subject, [...to, ...cc, ...bcc].join(', '))
+  await queue(acc, envelope, raw, d.subject, everyone.join(', '))
   setOffline(acc.id, true)
   return { queued: true }
 }
@@ -632,10 +656,23 @@ function cleanSignatures(v: unknown): Signature[] {
   })
 }
 
+/** Copies of attachments that were opened. */
+const attachmentDir = (): string => join(app.getPath('temp'), 'facet-elaris')
+
+/** Removes opened attachments after a day (not at once: one may still be open in another program). */
+async function cleanAttachments(): Promise<void> {
+  for (const n of await readdir(attachmentDir()).catch(() => [] as string[])) {
+    const p = join(attachmentDir(), n)
+    const s = await stat(p).catch(() => null)
+    if (s && Date.now() - s.mtimeMs > 86_400_000) await rm(p, { recursive: true, force: true }).catch(() => undefined)
+  }
+}
+
 const fail = (err: unknown): { ok: false; error: string } => ({ ok: false, error: err instanceof Error ? err.message : mailError(err) })
 
 export function setupMail(): void {
   load()
+  setTimeout(() => void cleanAttachments(), 10_000)
   const isStr = (v: unknown): v is string => typeof v === 'string' && v.length > 0 && v.length < 2000
   const uidList = (v: unknown): number[] => (Array.isArray(v) ? v.filter((n): n is number => Number.isInteger(n) && n > 0).slice(0, 5000) : [])
   const wrap =
@@ -834,26 +871,44 @@ export function setupMail(): void {
       })
     })
   )
+  const saveAttachment = async (a: { name: string; content: Buffer }): Promise<string> => {
+    const win = BrowserWindow.getFocusedWindow()
+    const opts = { defaultPath: join(app.getPath('downloads'), a.name) }
+    const r = win ? await dialog.showSaveDialog(win, opts) : await dialog.showSaveDialog(opts)
+    if (r.canceled || !r.filePath) return ''
+    await writeFile(r.filePath, a.content)
+    await putMark(r.filePath, INTERNET)
+    return r.filePath
+  }
   ipcMain.handle(
     MAIL_IPC.saveAttachment,
-    wrap(async (id: string, folder: string, uid: number, index: number) => {
-      const a = await attachmentOf(id, folder, Number(uid), Number(index))
-      const win = BrowserWindow.getFocusedWindow()
-      const opts = { defaultPath: join(app.getPath('downloads'), a.name) }
-      const r = win ? await dialog.showSaveDialog(win, opts) : await dialog.showSaveDialog(opts)
-      if (r.canceled || !r.filePath) return ''
-      await writeFile(r.filePath, a.content)
-      return r.filePath
-    })
+    wrap(async (id: string, folder: string, uid: number, index: number) => saveAttachment(await attachmentOf(id, folder, Number(uid), Number(index))))
   )
   ipcMain.handle(
     MAIL_IPC.openAttachment,
     wrap(async (id: string, folder: string, uid: number, index: number) => {
       const a = await attachmentOf(id, folder, Number(uid), Number(index))
-      const dir = join(app.getPath('temp'), 'facet-elaris', randomBytes(4).toString('hex'))
+      if (isRiskyFile(a.name)) {
+        const win = BrowserWindow.getFocusedWindow()
+        const ask = {
+          type: 'warning' as const,
+          title: 'Elaris',
+          message: `“${a.name}” could harm your PC.`,
+          detail: "It's a kind of file that can run programs or show a fake sign-in page. Open it only if you were expecting it and trust the sender: addresses can be faked.",
+          buttons: ['Cancel', 'Save…', 'Open anyway'],
+          defaultId: 0,
+          cancelId: 0,
+          noLink: true
+        }
+        const { response } = win ? await dialog.showMessageBox(win, ask) : await dialog.showMessageBox(ask)
+        if (response === 1) await saveAttachment(a)
+        if (response !== 2) return
+      }
+      const dir = join(attachmentDir(), randomBytes(4).toString('hex'))
       await mkdir(dir, { recursive: true })
       const p = join(dir, a.name)
       await writeFile(p, a.content)
+      await putMark(p, INTERNET)
       const err = await shell.openPath(p)
       if (err) throw new Error(err)
     })

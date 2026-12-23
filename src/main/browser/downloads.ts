@@ -83,6 +83,9 @@ export function downloadAction(id: unknown, action: DownloadAction): void {
     case 'open':
       if (info.state === 'completed') shell.openPath(info.path)
       break
+    case 'show':
+      if (existsSync(info.path)) shell.showItemInFolder(info.path)
+      break
     case 'remove':
       if (info.state === 'progressing' || info.state === 'paused') item.cancel()
       items.delete(id)

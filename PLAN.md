@@ -285,6 +285,17 @@ Measured with a 20,200-item folder:
   refuses "..\" names, which 7-Zip's own check misses.
 - Testing drags with computer use: the Claude window can sit on top, hidden from screenshots, and take the drop.
 
+### Safety and speed check (23 Dec 2026)
+- Files out of a downloaded archive, and mail attachments, get Windows' "from the internet" mark (main/webMark.ts).
+- Elaris asks before opening programs, scripts, disk images and web pages (isRiskyFile). mailparser's HTML-to-text step
+  is off: domutils under it can be hung by nested HTML and has no compatible fix, so `npm audit` still lists it.
+- Devora writes Windows-1252 itself (Node's "latin1" broke € and curly quotes); text it can't hold is saved as UTF-8.
+- Facet.exe can't run scripts (fuses set in scripts/vmp-sign.cjs, before signing). node-pty therefore uses its own
+  conpty.dll (useConptyDll): its other way forks Facet.exe as Node.
+- Veyra's FFmpeg stream pauses when the player has 8 MB waiting. Zyvera's table draws only the rows in view.
+- Auralis pop-ups show their site first in the title bar. Tor and proxy windows don't offer "Open in private window".
+- Timing tests: a window hidden behind others stops drawing, so measure one app at a time.
+
 ### Version 0.2.0 ✅ (13 Dec 2026)
 Each step was shown as a mockup first and built after the user picked an option.
 1. **Vexa interface**: a progress panel above the status bar (option A) for copy, move, Recycle Bin and archive jobs

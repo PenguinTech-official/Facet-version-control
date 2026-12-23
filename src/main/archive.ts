@@ -9,6 +9,7 @@ import type { Stage, WorkerArg, WorkerMessage, WorkerRequest } from './archiveWo
 import workerPath from './archiveWorker?modulePath'
 import { startJob, type Job as PanelJob } from './jobs'
 import { createRar, findRar } from './winrar'
+import { markOf, markTree } from './webMark'
 import { uniqueName, uniqueTarget, validName } from './paths'
 
 /**
@@ -512,6 +513,8 @@ async function extractItems(sender: WebContents, items: string[], dest: string):
         dest,
         archive
       )
+    const mark = await markOf(archive)
+    if (mark) await markTree(staging, mark)
     const done: string[] = []
     for (const inner of inners) {
       const target = uniqueTarget(dest, basename(inner))
@@ -536,6 +539,8 @@ async function extractAll(sender: WebContents, archive: string, destDir?: string
     await mkdir(target)
     await backslashNames(idx, target, null)
     await checkWrite(await run(['x', '-y', '-sccUTF-8', '-bso0', '-bsp1', readPw(archive), { p: idx.source }, { p: target, prefix: '-o' }], { sender, label: 'Extracting' }), target, archive)
+    const mark = await markOf(archive)
+    if (mark) await markTree(target, mark)
     return ok([target])
   } catch (err) {
     await rm(target, { recursive: true, force: true }).catch(() => undefined)
@@ -564,6 +569,8 @@ async function openItem(sender: WebContents, item: string): Promise<OpResult> {
       throw err
     }
     if (!existsSync(out)) throw new Error("This file couldn't be extracted.")
+    const mark = await markOf(archive)
+    if (mark) await markTree(out, mark)
     return ok([out])
   } catch (err) {
     return fail(err)

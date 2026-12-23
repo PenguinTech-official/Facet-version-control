@@ -1,6 +1,6 @@
 Facet
 
-Facet installs nine apps that share one runtime: Facet Auralis (browser), Facet Veyra (video player), Facet Vexa (file manager), Facet Devora (code editor), Facet Zyvera (archives), Facet Lumora (images), Facet Docura (PDF), Facet Sonora (music) and Facet Elaris (email).
+Facet installs eight apps that share one runtime: Facet Auralis (browser), Facet Veyra (video player), Facet Devora (code editor), Facet Zyvera (archives), Facet Lumora (images), Facet Docura (PDF), Facet Sonora (music) and Facet Elaris (email).
 
 Third-party software included:
 

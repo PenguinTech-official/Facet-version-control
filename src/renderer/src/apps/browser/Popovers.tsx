@@ -255,7 +255,7 @@ export function DownloadsButton({ forceOpen, onClosed }: { forceOpen: boolean; o
                 ) : (
                   <>
                     {d.state === 'completed' && (
-                      <button className="icon-btn" aria-label="Show in folder" title="Show in folder" onClick={() => window.facet.fs.showInFolder(d.path)}>
+                      <button className="icon-btn" aria-label="Show in folder" title="Show in folder" onClick={() => window.facet.browser.downloadAction(d.id, 'show')}>
                         <FolderOpen size={14} />
                       </button>
                     )}

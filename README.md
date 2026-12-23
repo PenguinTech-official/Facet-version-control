@@ -116,6 +116,7 @@ never freeze the window.
   Recycle Bin). **Test** checks every file. RAR, ISO, .tar.gz and split archives are read-only.
 - **Create**: **Pack files…** or **Pack a folder…** on the start screen: format (7z, ZIP, TAR, TAR.GZ, TAR.XZ, TAR.BZ2, GZ,
   XZ, BZ2, WIM), compression level, split into parts, and a password (7z can hide the file names too).
+- Files from an archive you downloaded keep Windows' "from the internet" mark, so Windows still warns about programs in it.
 - **Passwords**: Zyvera asks when an archive needs one, and remembers it until it closes (never saved).
 - Double-click a file to open it in its own app. That's a temporary copy: changes to it aren't saved into the archive.
 - **RAR**: creating RAR needs WinRAR (a closed format only WinRAR may write): when it's installed, **RAR** shows among the

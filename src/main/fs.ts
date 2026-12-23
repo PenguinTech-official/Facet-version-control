@@ -46,11 +46,6 @@ async function entriesOf(dir: string, items: { name: string; isLink: boolean }[]
   return out
 }
 
-/**
- * Lists a folder. Windows makes every stat slow (about 60 µs a file, mostly the antivirus; a network round trip on
- * a shared folder), so a big or network folder comes back at once with names only (`partial`); the UI then asks
- * again with details for sizes and dates.
- */
 /** Lists a folder; an archive, or a folder inside one, is listed from the archive. */
 async function list(dir: string, sender?: WebContents): Promise<ListResult> {
   let dirents

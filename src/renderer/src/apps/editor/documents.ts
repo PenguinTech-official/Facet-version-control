@@ -138,6 +138,10 @@ export async function save(id: string, as = false): Promise<boolean> {
     notify(`Couldn't save ${tab.name}: ${r.error}`, true)
     return false
   }
+  if (r.encoding) {
+    useEditor.getState().updateTab(id, { encoding: r.encoding })
+    notify(`${tab.name} was saved as UTF-8: its old encoding can't hold some of the characters.`)
+  }
   doc.savedVersion = doc.model.getAlternativeVersionId()
   if (path !== tab.path) {
     // A new name: move the text into a model with the new address (so language features follow the file).

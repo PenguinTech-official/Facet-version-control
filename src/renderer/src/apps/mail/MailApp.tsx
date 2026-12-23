@@ -33,7 +33,7 @@ import {
   type LucideIcon
 } from 'lucide-react'
 import { formatSize } from '@shared/fs'
-import type { Account, Address, Draft, Folder, MessageFull, MessageSummary, OutboxItem, Signature } from '@shared/mail'
+import { formatAddress, type Account, type Address, type Draft, type Folder, type MessageFull, type MessageSummary, type OutboxItem, type Signature } from '@shared/mail'
 import { APPS } from '@shared/types'
 import { AppIcon } from '../../components/AppIcon'
 import { Menu, type MenuEntry } from '../../components/Menu'
@@ -68,7 +68,23 @@ function shortDate(ms: number): string {
 }
 
 const who = (a: Address | undefined): string => a?.name || a?.address || 'Unknown'
-const addrText = (a: Address): string => (a.name ? `${a.name} <${a.address}>` : a.address)
+const addrText = formatAddress
+
+/** A message's plain text; for one that only has HTML, the text of the page (parsed, never shown or run). */
+function plainText(m: MessageFull): string {
+  if (m.text || !m.html) return m.text || ''
+  const doc = new DOMParser().parseFromString(m.html.slice(0, 2_000_000), 'text/html')
+  for (const el of doc.querySelectorAll('script, style, head, title, template')) el.remove()
+  const breaks = new Set(['BR', 'P', 'DIV', 'LI', 'TR', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'BLOCKQUOTE', 'PRE', 'TABLE', 'HR'])
+  let out = ''
+  const walk = doc.createTreeWalker(doc.body, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT)
+  while (walk.nextNode()) {
+    const n = walk.currentNode
+    if (n.nodeType === Node.TEXT_NODE) out += (n.nodeValue ?? '').replace(/\s+/g, ' ')
+    else if (breaks.has((n as Element).tagName)) out += '\n'
+  }
+  return out.replace(/ *\n */g, '\n').replace(/\n{3,}/g, '\n\n').trim()
+}
 const initials = (s: string): string =>
   s
     .replace(/<.*>/, '')
@@ -95,7 +111,7 @@ function cleanHtml(html: string, images: boolean): string {
 }
 
 const quote = (m: MessageFull): string =>
-  `\n\nOn ${longFmt.format(new Date(m.date))}, ${addrText(m.from)} wrote:\n${(m.text || '').split(/\r?\n/).map((l) => `> ${l}`).join('\n')}`
+  `\n\nOn ${longFmt.format(new Date(m.date))}, ${addrText(m.from)} wrote:\n${plainText(m).split(/\r?\n/).map((l) => `> ${l}`).join('\n')}`
 
 export default function MailApp() {
   const launch = useStore((s) => s.launch)
@@ -335,7 +351,7 @@ export default function MailApp() {
     setDraft(
       blank({
         subject: /^fwd?:/i.test(m.subject) ? m.subject : `Fwd: ${m.subject}`,
-        quote: `\n\n---------- Forwarded message ----------\nFrom: ${addrText(m.from)}\nDate: ${longFmt.format(new Date(m.date))}\nSubject: ${m.subject}\nTo: ${m.to.map(addrText).join(', ')}\n\n${m.text}`
+        quote: `\n\n---------- Forwarded message ----------\nFrom: ${addrText(m.from)}\nDate: ${longFmt.format(new Date(m.date))}\nSubject: ${m.subject}\nTo: ${m.to.map(addrText).join(', ')}\n\n${plainText(m)}`
       }, 'reply')
     )
 
