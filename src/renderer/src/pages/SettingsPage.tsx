@@ -14,7 +14,7 @@ import { torLabel, useTorStatus } from '../apps/browser/useTor'
 
 const ACCENTS = ['#7C6BFF', '#22D3EE', '#0EA5E9', '#A855F7', '#10B981', '#F59E0B', '#F43F5E']
 
-function Row({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
+function Row({ label, hint, children }: { label: string; hint?: string; children?: React.ReactNode }) {
   return (
     <div className="setting-row">
       <div className="setting-text">
@@ -274,6 +274,14 @@ function BrowserSettings() {
       <ProxySettings />
 
       <section>
+        <h2>Touchpad</h2>
+        <Row label="Swipe back and forward" hint="Two fingers sideways on the touchpad, where the page itself doesn't scroll that way. Two fingers apart zoom in.">
+          <Toggle label="Swipe back and forward" value={settings.swipeNav} onChange={set('swipeNav')} />
+        </Row>
+        <Row label="Screenshot with a four-finger swipe" hint="Windows keeps swipes with three and four fingers to itself, but it can press keys for you: in Windows Settings, Devices, Touchpad, Advanced gesture configuration, choose Custom shortcut and press Ctrl Shift S. Not every touchpad has this." />
+      </section>
+
+      <section>
         <h2>Privacy</h2>
         <Row label="Block ads and trackers" hint="Uses EasyList, EasyPrivacy, uBlock Origin and other public filter lists, refreshed every few days.">
           <Toggle label="Block ads and trackers" value={settings.adblock} onChange={set('adblock')} />
@@ -324,13 +332,13 @@ function BrowserSettings() {
   )
 }
 
-/** Chrome extensions: Bitwarden with one click, others from a file. */
+/** Chrome extensions: Bitwarden with one click, others from the Chrome Web Store or a file. */
 function Extensions() {
   const list = useExtensions()
   const [busy, setBusy] = useState('')
   const [error, setError] = useState('')
   const [removing, setRemoving] = useState('')
-  const add = async (what: 'bitwarden' | 'file' | 'folder'): Promise<void> => {
+  const add = async (what: 'bitwarden' | 'file' | 'folder' | `store:${string}`): Promise<void> => {
     setBusy(what)
     setError('')
     setError(await window.facet.browser.extensionAdd(what))
@@ -340,7 +348,7 @@ function Extensions() {
     <section id="settings-extensions">
       <h2>Extensions</h2>
       {list.map((x) => (
-        <Row key={x.key} label={x.name} hint={`Version ${x.version}${x.enabled && !x.running ? '. It could not start.' : x.key === 'bitwarden' ? '. Updates itself when Auralis starts.' : ''}`}>
+        <Row key={x.key} label={x.name} hint={`Version ${x.version}${x.enabled && !x.running ? '. It could not start.' : x.asks ? '. A newer version wants more access.' : x.key === 'bitwarden' || x.store ? '. Updates itself when Auralis starts.' : ''}`}>
           {removing === x.key ? (
             <span className="btn-row">
               <button className="btn" onClick={() => setRemoving('')}>
@@ -352,6 +360,11 @@ function Extensions() {
             </span>
           ) : (
             <span className="btn-row">
+              {x.asks && x.store && (
+                <button className="btn primary" disabled={busy !== ''} onClick={() => void add(`store:${x.store}`)}>
+                  Update…
+                </button>
+              )}
               <button className="btn" onClick={() => setRemoving(x.key)}>
                 Remove…
               </button>
@@ -367,7 +380,18 @@ function Extensions() {
           </button>
         </Row>
       )}
-      <Row label="Other Chrome extensions" hint="From a .zip or .crx file, or an unpacked folder. Many work, not all: VPN extensions can't change the connection here. Firefox add-ons don't work. Not used in private, proxy or Tor windows.">
+      <Row label="Chrome Web Store" hint="Open an extension's page there: Auralis then offers to add it.">
+        <button
+          className="btn"
+          onClick={() => {
+            useStore.getState().openTab({ url: 'https://chromewebstore.google.com/category/extensions' })
+            useStore.getState().setSettingsOpen(false)
+          }}
+        >
+          Open the store
+        </button>
+      </Row>
+      <Row label="From your PC" hint="A .zip or .crx file, or an unpacked folder. Many extensions work, not all: VPN extensions can't change the connection here. Firefox add-ons don't work. Not used in private, proxy or Tor windows.">
         <span className="btn-row">
           <button className="btn" disabled={busy !== ''} onClick={() => void add('file')}>
             File…

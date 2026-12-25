@@ -7,7 +7,9 @@ export default defineConfig({
     resolve: { alias: { '@shared': resolve('src/shared') } }
   },
   preload: {
-    resolve: { alias: { '@shared': resolve('src/shared') } }
+    resolve: { alias: { '@shared': resolve('src/shared') } },
+    // adblock and gestures: for the pages in Auralis.
+    build: { rollupOptions: { input: { index: resolve('src/preload/index.ts'), adblock: resolve('src/preload/adblock.ts'), gestures: resolve('src/preload/gestures.ts') } } }
   },
   renderer: {
     resolve: {

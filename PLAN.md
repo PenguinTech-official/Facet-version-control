@@ -346,6 +346,23 @@ Each step was shown as a mockup first and built after the user picked an option.
   (isolated world, shadow root), Google Translate in a new tab. **Import** from Chrome and Edge (importData.ts, node:sqlite).
 - **Address bar** floats over the page and folds; the home page's box has suggestions.
 
+### 0.7.0 (25 Dec 2026)
+
+- **Bitwarden**: its new-password list was wiped at once, because a frame opening in a page made the tab count as loading;
+  now only the page itself does (assignTabDetails). Windows are known to extensions before they have a tab (addWindow).
+- **Web Store** (webStore.ts): Google's update address gives version, address and SHA-256; the CRX3 signature must be by the
+  key the id is made from, and that key goes into the manifest, so the id stays the store's. Updates that want more access
+  wait (Saved.asks); others swap in at the next start.
+- **Translate** (translate.ts): in place, in isolated world 997. A sentence with its links is one group; numbered <a i=N>
+  tags bring the pieces back. Visible text first, hidden last; a MutationObserver follows what the page adds.
+- **Touchpad** (preload/gestures.ts): swipes by wheel events; pinch arrives as Ctrl + wheel and zooms the page (the window's
+  own visual zoom is locked, or a pinch blew up all of Auralis). A tab reports each mouse notch twice: counted once.
+- **YouTube**: the adblocker's page scripts run before the page's first script (preload/adblock.ts, sendSync), each in its own
+  function. YouTube itself holds back a directly opened video for up to 17 s when an ad was due.
+- **Memory**: the filter lists are built in a helper process (buildFilters.ts): 328 -> 163 MB on the home page.
+- **Tab preloads must be one file each**: a shared chunk breaks sandboxed preloads. Built browser code lives in out/main/chunks:
+  take paths from app.getAppPath().
+
 ### 0.5.2 (25 Dec 2026)
 - **Netrix sign-in is filled in again after a sign-out** (signIn.ts): it was used once and forgotten, but a camera signs
   you out after a while, and CP Plus then shows its login without loading a page. The sign-in now belongs to the tab

@@ -205,6 +205,8 @@ function createWindow(files: string[], view?: 'settings' | 'private'): BrowserWi
       webviewTag: appId === 'browser' // browser tabs are <webview>s; each one is locked down in will-attach-webview
     }
   })
+  // A pinch on the touchpad would blow up the whole window; the apps zoom their own content.
+  win.webContents.on('dom-ready', () => void win.webContents.setVisualZoomLevelLimits(1, 1).catch(() => undefined))
 
   // Windows taskbar: group under this app, with its icon, and relaunch as this app when pinned.
   if (process.platform === 'win32') {

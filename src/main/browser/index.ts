@@ -1,3 +1,4 @@
+import { join } from 'node:path'
 import {
   app,
   BrowserWindow,
@@ -52,8 +53,8 @@ function isAppShortcut(input: Electron.Input): boolean {
   if (k === 'f5' || k === 'f12' || k === 'f6') return true
   if (input.alt && !ctrl && (k === 'arrowleft' || k === 'arrowright' || k === 'home')) return true
   if (!ctrl) return false
-  // History (Ctrl+H), bookmarks (Ctrl+Shift+O), tab names (Ctrl+Shift+B); Ctrl+B alone stays the page's (bold).
-  if (input.shift && (k === 'o' || k === 'b')) return true
+  // History (Ctrl+H), bookmarks (Ctrl+Shift+O), tab names (Ctrl+Shift+B), screenshot (Ctrl+Shift+S); Ctrl+B alone stays the page's (bold).
+  if (input.shift && (k === 'o' || k === 'b' || k === 's')) return true
   return ['t', 'w', 'k', 'tab', 'l', 'f', 'r', 'd', 'n', 'h', ',', '=', '+', '-', '0', 'p', 'i', 'j'].includes(k) || /^[1-9]$/.test(k)
 }
 
@@ -122,6 +123,7 @@ function setupSession(ses: Session, isPrivate: boolean): void {
   ses.setUserAgent(cleanUserAgent(ses.getUserAgent()))
   setupPermissions(ses)
   attachSession(ses)
+  ses.registerPreloadScript({ type: 'frame', filePath: join(app.getAppPath(), 'out/preload/gestures.js') })
   attachDownloads(ses, isPrivate)
 
   ses.webRequest.onBeforeSendHeaders({ urls: ['<all_urls>'] }, (details, callback) => {
@@ -302,6 +304,9 @@ function showAddress(win: BrowserWindow): void {
   update()
 }
 
+/** When a page last had a notch of Ctrl + mouse wheel: that isn't a pinch. */
+const notchAt = new WeakMap<WebContents, number>()
+
 /** Every page in a browser session (tabs and the popups they open) gets the same hardening and behaviour. */
 function setupPage(wc: WebContents): void {
   wc.setWebRTCIPHandlingPolicy(webRtcPolicy(wc))
@@ -368,6 +373,14 @@ function setupPage(wc: WebContents): void {
     })
   })
 
+  // Ctrl + wheel zooms the page, step by step.
+  wc.on('zoom-changed', (_e, dir) => {
+    // A tab reports every notch twice, in the same moment.
+    const now = performance.now()
+    if (now - (notchAt.get(wc) ?? 0) > 5) wc.hostWebContents?.send(BROWSER_IPC.zoomStep, { webContentsId: wc.id, dir: dir === 'in' ? 1 : -1 })
+    notchAt.set(wc, now)
+  })
+
   const id = wc.id
   wc.once('destroyed', () => forgetCount(id))
 }
@@ -393,6 +406,15 @@ export function setupBrowser(): void {
     const id = popup.id
     popupHosts.set(id, owner)
     popup.once('destroyed', () => popupHosts.delete(id))
+  })
+  ipcMain.on('auralis:swipe', (e, v: { amount: number; go?: 'back' | 'forward' }) => {
+    if (!getSettings().swipeNav || !isBrowserSession(e.sender.session) || typeof v?.amount !== 'number') return
+    e.sender.hostWebContents?.send(BROWSER_IPC.swipe, { webContentsId: e.sender.id, amount: v.amount, go: v.go })
+  })
+  ipcMain.on('auralis:pinch', (e, pinch: unknown) => {
+    if (typeof pinch !== 'number' || !Number.isFinite(pinch) || !isBrowserSession(e.sender.session)) return
+    if (performance.now() - (notchAt.get(e.sender) ?? 0) < 100) return
+    e.sender.hostWebContents?.send(BROWSER_IPC.zoomStep, { webContentsId: e.sender.id, pinch: pinch * e.sender.getZoomFactor() }) // a zoomed page counts in bigger pixels
   })
   setupPageTools((wc) => isBrowserSession(wc.session))
   setupImport(bookmarksChanged)

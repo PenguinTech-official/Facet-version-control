@@ -2,7 +2,7 @@ import type React from 'react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { WebviewTag } from 'electron'
 import { ArrowLeft, ArrowRight, ChevronDown, ChevronUp, RotateCw, TriangleAlert, X } from 'lucide-react'
-import { PARTITION, routeOf, type IeEvent } from '@shared/browser'
+import { PARTITION, routeOf, storeExtension, type IeEvent } from '@shared/browser'
 import { moduleKeys } from '../../hooks/useShortcuts'
 import { useStore } from '../../store'
 
@@ -17,7 +17,7 @@ import { ProxyProblem, TorProblem, isProxyError } from './ProxyProblem'
 import { usePageEvents, useBookmarks } from './pageEvents'
 import { ConnectionButton, DownloadsButton, ShieldButton } from './Popovers'
 import { StartPage } from './StartPage'
-import { ExtensionButtons, ToolsButton } from './Tools'
+import { ExtensionButtons, StoreBar, ToolsButton } from './Tools'
 
 const ZOOM_STEPS = [0.33, 0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3]
 
@@ -95,7 +95,10 @@ export default function BrowserModule({ tabId, active }: ModuleProps) {
   }, [ie, tabId, setTabMeta])
   const ieGo = (cmd: 'back' | 'forward' | 'reload' | 'stop'): void => window.facet.browser.ieCommand(tabId, { cmd })
   /** A line above the page: a sign-in filled in by Netrix, or an address IE mode refused. */
-  const [note, setNote] = useState<{ text: string; url?: string } | null>(null)
+  const [note, setNote] = useState<{ text: string; url?: string; original?: boolean } | null>(null)
+  /** The page's text was replaced by its translation. */
+  const [translated, setTranslated] = useState(false)
+  const pageCount = useRef(0)
   const signInNote = (ok: boolean, name: string): void =>
     setNote({ text: ok ? `Netrix filled in the sign-in${name ? ` for ${name}` : ''}. Auralis hasn't saved it.` : "Netrix sent a sign-in, but this page has no password box to put it in." })
   // A sign-in box is answered before the page (and so its id) is known here: keep the last note until it is.
@@ -170,7 +173,7 @@ export default function BrowserModule({ tabId, active }: ModuleProps) {
 
   const zoomStep = (dir: 1 | -1): void => {
     const i = ZOOM_STEPS.findIndex((z) => z >= zoom - 0.001)
-    const next = ZOOM_STEPS[Math.max(0, Math.min(ZOOM_STEPS.length - 1, (i < 0 ? 6 : i) + dir))]
+    const next = ZOOM_STEPS[Math.max(0, Math.min(ZOOM_STEPS.length - 1, (i < 0 ? 6 : i) + (dir > 0 && ZOOM_STEPS[i] > zoom + 0.001 ? 0 : dir)))]
     setZoomLevel(next)
   }
 
@@ -216,6 +219,8 @@ export default function BrowserModule({ tabId, active }: ModuleProps) {
       'did-navigate': (e: { url: string }) => {
         const prevHost = hostOf(urlRef.current)
         setNavCount((n) => n + 1)
+        setTranslated(false)
+        pageCount.current++
         setUrl(e.url)
         setTabMeta(tabId, { current: e.url })
         setError(null)
@@ -355,6 +360,7 @@ export default function BrowserModule({ tabId, active }: ModuleProps) {
     if (e.altKey && k === 'arrowleft') return view.canGoBack() && view.goBack(), true
     if (e.altKey && k === 'arrowright') return view.canGoForward() && view.goForward(), true
     if (ctrl && k === 'd') return toggleBookmark(), true
+    if (ctrl && e.shiftKey && k === 's') return screenshot(), true
     if (ctrl && !e.shiftKey && k === 'p') {
       if (wcId !== null) void window.facet.browser.pageTool(wcId, 'print').then((why) => why && setNote({ text: why }))
       return true
@@ -379,6 +385,56 @@ export default function BrowserModule({ tabId, active }: ModuleProps) {
     }
   }, [active])
 
+  // ---------- touchpad ----------
+
+  const [swipe, setSwipe] = useState(0)
+  /** One swipe, one page: what rolls on after it mustn't move the next page too. */
+  const swiped = useRef({ go: 0, last: 0 })
+  useEffect(
+    () =>
+      window.facet.browser.onSwipe((v) => {
+        if (v.webContentsId !== wcId || !view) return
+        const now = Date.now()
+        const { go, last } = swiped.current
+        swiped.current.last = now
+        if (go && (now - last < 250 || now - go < 600)) return
+        swiped.current.go = 0
+        const can = v.amount < 0 ? view.canGoBack() : view.canGoForward()
+        if (!v.go || !can) return setSwipe(can && !v.go ? v.amount : 0)
+        setSwipe(v.amount)
+        swiped.current.go = now
+        setTimeout(() => setSwipe(0), 260)
+        if (v.go === 'back') view.goBack()
+        else view.goForward()
+      }),
+    [wcId, view]
+  )
+  const zoomRef = useRef({ step: zoomStep, set: setZoomLevel, zoom })
+  zoomRef.current = { step: zoomStep, set: setZoomLevel, zoom }
+  useEffect(() => {
+    let target = 0 // where the fingers are, while they move
+    let frame = 0
+    let end: ReturnType<typeof setTimeout> | undefined
+    const off = window.facet.browser.onZoomStep((v) => {
+      if (v.webContentsId !== wcId) return
+      if (v.dir) return zoomRef.current.step(v.dir)
+      target = Math.max(ZOOM_STEPS[0], Math.min(ZOOM_STEPS[ZOOM_STEPS.length - 1], (target || zoomRef.current.zoom) * Math.exp(-Math.max(-50, Math.min(50, v.pinch ?? 0)) / 100)))
+      clearTimeout(end)
+      end = setTimeout(() => (target = 0), 300)
+      frame ||= requestAnimationFrame(() => {
+        frame = 0
+        // Close to 100 % is 100 %.
+        const z = Math.abs(target - 1) < 0.05 ? 1 : Math.round(target * 100) / 100
+        if (target && z !== zoomRef.current.zoom) zoomRef.current.set(z)
+      })
+    })
+    return () => {
+      off()
+      clearTimeout(end)
+      cancelAnimationFrame(frame)
+    }
+  }, [wcId])
+
   // ---------- find in page ----------
 
   const runFind = (text: string, forward = true, findNext = false): void => {
@@ -389,6 +445,27 @@ export default function BrowserModule({ tabId, active }: ModuleProps) {
       return
     }
     view.findInPage(text, { forward, findNext })
+  }
+
+  const translate = (on: boolean): void => {
+    if (wcId === null) return
+    if (!on) {
+      setTranslated(false)
+      setNote(null)
+      void window.facet.browser.pageTool(wcId, 'original')
+      return
+    }
+    const page = pageCount.current
+    setNote({ text: 'Translating this page…' })
+    void window.facet.browser.pageTool(wcId, 'translate').then((why) => {
+      if (page !== pageCount.current) return setNote(null) // you went on to another page
+      setTranslated(!why)
+      setNote(why ? { text: why } : { text: 'Translated by Google.', original: true })
+    })
+  }
+
+  const screenshot = (): void => {
+    if (wcId !== null) void window.facet.browser.pageTool(wcId, 'screenshot').then((why) => setNote({ text: why || 'Screenshot copied, and saved in Pictures › Auralis.' }))
   }
 
   const closeFind = (): void => {
@@ -461,7 +538,7 @@ export default function BrowserModule({ tabId, active }: ModuleProps) {
         {!isPrivate && <ConnectionButton />}
         {!ie && <ShieldButton url={url} blocked={blocked} onReload={() => reload()} />}
         {active && route === 'normal' && <ExtensionButtons />}
-        {!ie && <ToolsButton url={showPage ? url : ''} wcId={showPage && ready ? wcId : null} isPrivate={isPrivate} onNote={(text) => setNote({ text })} />}
+        {!ie && <ToolsButton url={showPage ? url : ''} wcId={showPage && ready ? wcId : null} isPrivate={isPrivate} translated={translated} onTranslate={translate} onScreenshot={screenshot} onNote={(text) => setNote({ text })} />}
         {active && <DownloadsButton forceOpen={downloadsOpen} onClosed={() => setDownloadsOpen(false)} />}
       </div>
 
@@ -489,11 +566,18 @@ export default function BrowserModule({ tabId, active }: ModuleProps) {
               Open in a new tab
             </button>
           )}
+          {note.original && (
+            <button className="btn" onClick={() => translate(false)}>
+              Show the original
+            </button>
+          )}
           <button className="btn" onClick={() => setNote(null)}>
             Close
           </button>
         </div>
       )}
+
+      {route === 'normal' && !ie && storeExtension(url) && <StoreBar id={storeExtension(url)} />}
 
       <div className="browser-page">
         {showPage && ie ? (
@@ -564,6 +648,12 @@ export default function BrowserModule({ tabId, active }: ModuleProps) {
             <button className="btn primary" onClick={() => reload()}>
               Try again
             </button>
+          </div>
+        )}
+
+        {swipe !== 0 && (
+          <div className={`swipe-hint ${swipe < 0 ? 'back' : 'forward'}${Math.abs(swipe) === 1 ? ' go' : ''}`} style={{ '--swipe': Math.abs(swipe) } as React.CSSProperties} aria-hidden="true">
+            {swipe < 0 ? <ArrowLeft size={20} /> : <ArrowRight size={20} />}
           </div>
         )}
 

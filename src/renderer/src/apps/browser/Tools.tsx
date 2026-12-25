@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
-import { BookOpen, FileDown, Import, Languages, MoreHorizontal, PictureInPicture2, Printer, Puzzle } from 'lucide-react'
-import { translateUrl, type ExtensionInfo, type PageTool } from '@shared/browser'
+import { BookOpen, Camera, FileDown, Import, Languages, MoreHorizontal, PictureInPicture2, Printer, Puzzle } from 'lucide-react'
+import { BITWARDEN_STORE_ID, canTranslate, type ExtensionInfo, type PageTool } from '@shared/browser'
 import { useStore } from '../../store'
 import { PopoverButton } from './Popovers'
 
@@ -18,6 +18,39 @@ export function useExtensions(): ExtensionInfo[] {
     }
   }, [])
   return list
+}
+
+/** On an extension's page in the Chrome Web Store: adds it to Auralis. */
+export function StoreBar({ id }: { id: string }) {
+  const list = useExtensions()
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  useEffect(() => setError(''), [id])
+  const have = list.find((x) => x.store === id || (id === BITWARDEN_STORE_ID && x.key === 'bitwarden'))
+  return (
+    <div className="permission-bar" role="status">
+      <span>{error || (have ? `${have.name} is in Auralis.` : 'Auralis can use many Chrome extensions, though not all of them.')}</span>
+      {have ? (
+        <button className="btn" onClick={() => openSettingsAt('settings-extensions')}>
+          Your extensions
+        </button>
+      ) : (
+        <button
+          className="btn primary"
+          disabled={busy}
+          onClick={async () => {
+            setBusy(true)
+            setError('')
+            // Bitwarden comes from its makers, not from the store.
+            setError(await window.facet.browser.extensionAdd(id === BITWARDEN_STORE_ID ? 'bitwarden' : `store:${id}`))
+            setBusy(false)
+          }}
+        >
+          {busy ? 'Adding…' : 'Add to Auralis'}
+        </button>
+      )}
+    </div>
+  )
 }
 
 /** One button for each running extension that has one (Bitwarden's shows how many sign-ins fit the page). */
@@ -51,10 +84,25 @@ export function openSettingsAt(id: string): void {
 }
 
 /** The "⋯" menu: what you can do with the page, then extensions and importing. */
-export function ToolsButton({ url, wcId, isPrivate, onNote }: { url: string; wcId: number | null; isPrivate: boolean; onNote(text: string): void }) {
+export function ToolsButton({
+  url,
+  wcId,
+  isPrivate,
+  translated,
+  onTranslate,
+  onScreenshot,
+  onNote
+}: {
+  url: string
+  wcId: number | null
+  isPrivate: boolean
+  translated: boolean
+  onTranslate(on: boolean): void
+  onScreenshot(): void
+  onNote(text: string): void
+}) {
   const [open, setOpen] = useState(false)
   const web = wcId !== null && /^(https?|file):/.test(url)
-  const translated = translateUrl(url, navigator.language)
 
   const tool = (t: PageTool): void => {
     setOpen(false)
@@ -74,17 +122,18 @@ export function ToolsButton({ url, wcId, isPrivate, onNote }: { url: string; wcI
     <PopoverButton open={open} setOpen={setOpen} label="Page tools" className="tools" icon={<MoreHorizontal size={17} />}>
       {row(Printer, 'Print', () => tool('print'), web, 'Ctrl P')}
       {row(FileDown, 'Save as PDF', () => tool('pdf'), web)}
+      {row(Camera, 'Screenshot', () => (setOpen(false), onScreenshot()), web, 'Ctrl Shift S')}
       {row(BookOpen, 'Reader view', () => tool('reader'), web, 'Only the article')}
       {row(PictureInPicture2, 'Picture-in-picture', () => tool('pip'), web, 'The video stays on top')}
       {row(
         Languages,
-        'Translate',
+        translated ? 'Show the original' : 'Translate',
         () => {
           setOpen(false)
-          useStore.getState().openTab({ url: translated })
+          onTranslate(!translated)
         },
-        web && translated !== '',
-        'Google gets this address and its text'
+        web && canTranslate(url),
+        translated ? undefined : "Google gets this page's text"
       )}
       {!isPrivate && (
         <div className="popover-more">

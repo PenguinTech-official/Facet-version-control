@@ -1,8 +1,9 @@
-import { app, BrowserWindow, dialog, ipcMain, shell, webContents, type WebContents } from 'electron'
-import { writeFile } from 'node:fs/promises'
+import { app, BrowserWindow, clipboard, ClipboardItem, dialog, ipcMain, shell, webContents, type WebContents } from 'electron'
+import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { BROWSER_IPC, type PageTool } from '@shared/browser'
 import { READER } from './reader'
+import { showOriginal, translatePage } from './translate'
 
 /** The "⋯" menu's tools for the page in a tab. Each answers '' or, in words, why it couldn't. */
 
@@ -30,9 +31,29 @@ async function pictureInPicture(wc: WebContents): Promise<string> {
   return failed ? "This site's video can't leave the page." : 'There is no video on this page. Start it first if it has not loaded yet.'
 }
 
+/** The page's title as a file name. */
+const nameOf = (wc: WebContents): string => (wc.getTitle() || 'page').replace(/[<>:"/\\|?*\x00-\x1f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 100) || 'page'
+
+/** What you see of the page: on the clipboard, and as a file in Pictures\Auralis. */
+async function screenshot(wc: WebContents): Promise<string> {
+  const image = await wc.capturePage()
+  if (image.isEmpty()) return "This page couldn't be captured."
+  const png = image.toPNG()
+  await clipboard.write([new ClipboardItem({ 'image/png': new Blob([new Uint8Array(png)], { type: 'image/png' }) })])
+  const dir = join(app.getPath('pictures'), 'Auralis')
+  const now = new Date()
+  const when = new Date(now.getTime() - now.getTimezoneOffset() * 60_000).toISOString().slice(0, 23).replace('T', ' ').replace(/:/g, '.')
+  try {
+    await mkdir(dir, { recursive: true })
+    await writeFile(join(dir, `${nameOf(wc)} ${when}.png`), png, { flag: 'wx' })
+  } catch {
+    return "The screenshot is on the clipboard, but it couldn't be saved in your Pictures folder."
+  }
+  return ''
+}
+
 async function savePdf(wc: WebContents, owner: BrowserWindow | null): Promise<string> {
-  const name = (wc.getTitle() || 'page').replace(/[<>:"/\\|?*\x00-\x1f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 100) || 'page'
-  const opts = { title: 'Save as PDF', defaultPath: join(app.getPath('documents'), `${name}.pdf`), filters: [{ name: 'PDF', extensions: ['pdf'] }] }
+  const opts = { title: 'Save as PDF', defaultPath: join(app.getPath('documents'), `${nameOf(wc)}.pdf`), filters: [{ name: 'PDF', extensions: ['pdf'] }] }
   const to = await (owner ? dialog.showSaveDialog(owner, opts) : dialog.showSaveDialog(opts))
   if (to.canceled || !to.filePath) return ''
   const pdf = await wc.printToPDF({ printBackground: true, preferCSSPageSize: true })
@@ -64,6 +85,9 @@ export function setupPageTools(isPage: (wc: WebContents) => boolean): void {
       if (tool === 'pdf') return await savePdf(wc, BrowserWindow.fromWebContents(e.sender))
       if (tool === 'pip') return await pictureInPicture(wc)
       if (tool === 'reader') return await reader(wc)
+      if (tool === 'screenshot') return await screenshot(wc)
+      if (tool === 'translate') return await translatePage(wc, app.getLocale())
+      if (tool === 'original') await showOriginal(wc)
     } catch (err) {
       console.error('[page tool]', tool, err)
       return "That didn't work on this page."

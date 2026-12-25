@@ -31,7 +31,8 @@ import {
   type ExtensionInfo,
   type ImportResult,
   type ImportSource,
-  type PageTool
+  type PageTool,
+  type Swipe
 } from '@shared/browser'
 
 /** Subscribes to a main-process event; returns an unsubscribe function. */
@@ -312,11 +313,13 @@ const api = {
     extensions: (): Promise<ExtensionInfo[]> => ipcRenderer.invoke(BROWSER_IPC.extensions),
     onExtensionsChanged: (cb: () => void) => on(BROWSER_IPC.extensionsChanged, cb),
     /** '' when it was added (or the user cancelled), otherwise why not. */
-    extensionAdd: (what: 'bitwarden' | 'file' | 'folder'): Promise<string> => ipcRenderer.invoke(BROWSER_IPC.extensionAdd, what),
+    extensionAdd: (what: 'bitwarden' | 'file' | 'folder' | `store:${string}`): Promise<string> => ipcRenderer.invoke(BROWSER_IPC.extensionAdd, what),
     extensionEnable: (key: string, on: boolean): Promise<void> => ipcRenderer.invoke(BROWSER_IPC.extensionEnable, key, on),
     extensionRemove: (key: string): Promise<void> => ipcRenderer.invoke(BROWSER_IPC.extensionRemove, key),
     /** Opens an extension's pop-up above its button. */
     extensionClick: (id: string, at: { x: number; y: number; width: number }): void => ipcRenderer.send(BROWSER_IPC.extensionClick, id, at),
+    onSwipe: (cb: (v: Swipe) => void) => on(BROWSER_IPC.swipe, cb),
+    onZoomStep: (cb: (v: { webContentsId: number; dir?: 1 | -1; pinch?: number }) => void) => on(BROWSER_IPC.zoomStep, cb),
     onExtensionTab: (cb: (v: { webContentsId: number; action: 'close' }) => void) => on(BROWSER_IPC.extensionTab, cb),
     activePage: (wcId: number | null): void => ipcRenderer.send(BROWSER_IPC.activePage, wcId),
     /** '' when it worked, otherwise why not. */

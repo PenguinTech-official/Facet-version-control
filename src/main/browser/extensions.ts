@@ -6,8 +6,9 @@ import { cp, mkdir, readdir, rename, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 import type { ElectronChromeExtensions } from 'electron-chrome-extensions'
-import { BROWSER_IPC, type ExtensionInfo } from '@shared/browser'
+import { BITWARDEN_STORE_ID, BROWSER_IPC, type ExtensionInfo } from '@shared/browser'
 import { JsonFile } from '../jsonFile'
+import { fetchFromStore } from './webStore'
 
 /**
  * Chrome extensions in normal tabs (never private, proxy or Tor ones). Electron runs their scripts;
@@ -21,8 +22,12 @@ interface Saved {
   name: string
   version: string
   enabled: boolean
-  /** "bitwarden": kept up to date from Bitwarden's own releases. */
-  source: 'bitwarden' | 'file'
+  /** "bitwarden": kept up to date from Bitwarden's own releases; "store": from the Chrome Web Store. */
+  source: 'bitwarden' | 'file' | 'store'
+  /** Its id in the store. */
+  id?: string
+  /** The version that wants more access than you agreed to. */
+  asks?: string
   checked?: number
 }
 
@@ -38,7 +43,7 @@ interface Inside {
     }
   }
   ctx: {
-    store: { windowToActiveTab: WeakMap<object, WebContents>; tabDetailsCache: Map<number, { active: boolean }>; tabs: Set<WebContents> }
+    store: { addWindow(win: BrowserWindow): void; windowToActiveTab: WeakMap<object, WebContents>; tabDetailsCache: Map<number, { active: boolean }>; tabs: Set<WebContents> }
     router: { sendEvent(id: string, name: string, ...args: unknown[]): void }
   }
 }
@@ -144,6 +149,9 @@ async function start(): Promise<Host> {
       }, 50)
     },
     selectTab: () => undefined,
+    // Only the page itself counts as loading, as in Chrome. A frame opening in it (such as Bitwarden's own list) doesn't:
+    // Bitwarden would draw its list again, and wipe the new password it was offering.
+    assignTabDetails: (d, tab) => void (d.status = tab.isLoadingMainFrame() ? 'loading' : 'complete'),
     createWindow: async (d) => {
       const url = Array.isArray(d.url) ? d.url[0] : d.url
       const parent = auralisWindow()
@@ -177,6 +185,7 @@ async function start(): Promise<Host> {
     if (win) openPopup(win, d.extensionId)
   }
   host = h
+  for (const id of activePage.keys()) addWindow(webContents.fromId(id))
   for (const wc of webContents.getAllWebContents()) if (!wc.isDestroyed() && wc.getType() === 'webview') track(wc)
   return h
 }
@@ -184,6 +193,12 @@ async function start(): Promise<Host> {
 const auralisWindow = (): BrowserWindow | null => {
   const mine = BrowserWindow.getAllWindows().filter((w) => !w.isDestroyed() && !w.webContents.isDestroyed() && activePage.has(w.webContents.id))
   return mine.find((w) => w.isFocused()) ?? mine.find((w) => w === popup?.win.getParentWindow()) ?? mine[0] ?? null
+}
+
+/** Extensions need to know a window before it has a tab: without one, Bitwarden's own buttons do nothing. */
+function addWindow(ui?: WebContents): void {
+  const win = ui && !ui.isDestroyed() ? BrowserWindow.fromWebContents(ui) : null
+  if (host && win) host.ctx.store.addWindow(win)
 }
 
 /** Tells the extensions about a tab. */
@@ -198,6 +213,7 @@ function track(wc: WebContents): void {
 /** The page a window shows is the tab extensions work on; on the home page there's none (so nothing hidden is filled). */
 function setActive(ui: WebContents): void {
   if (!host || ui.isDestroyed()) return
+  addWindow(ui)
   const win = BrowserWindow.fromWebContents(ui)
   const id = activePage.get(ui.id)
   if (!win || id === undefined) return
@@ -246,7 +262,8 @@ export const isExtensionPage = (url: string): boolean => {
 
 export const extensionMenu = (wc: WebContents, p: Electron.ContextMenuParams): Electron.MenuItem[] => {
   try {
-    return host && wc.session === ses && loaded.size > 0 ? host.getContextMenuItems(wc, p) : []
+    // Bitwarden has its button, its shortcuts and its list in the page: it stays out of this menu.
+    return host && wc.session === ses && loaded.size > 0 ? host.getContextMenuItems(wc, p).filter((m) => m.label !== 'Bitwarden') : []
   } catch {
     return []
   }
@@ -416,12 +433,40 @@ async function fetchBitwarden(dir: string, than?: string): Promise<string | null
   return version
 }
 
+/** What an extension wants to do, as its manifest says. */
+function accessOf(m: Record<string, unknown>): string[] {
+  const scripts = Array.isArray(m.content_scripts) ? (m.content_scripts as { matches?: unknown[] }[]).flatMap((c) => c?.matches ?? []) : []
+  return [...new Set([m.permissions, m.host_permissions].flatMap((v) => (Array.isArray(v) ? v : [])).concat(scripts))].filter((p): p is string => typeof p === 'string')
+}
+const everywhere = (access: string[]): boolean => access.some((p) => p === '<all_urls>' || /^(\*|https?):\/\/\*\//.test(p))
+
+/** Puts an extension from the Web Store in this folder. null: `than` is the newest. */
+async function fetchStore(dir: string, id: string, than?: string): Promise<string | null> {
+  const got = await fetchFromStore(ses, id, than)
+  if (!got) return null
+  const path = join(root(), `${randomUUID()}.crx`)
+  await writeFile(path, got.bytes)
+  try {
+    await unpack(path, dir)
+  } finally {
+    await rm(path, { force: true })
+  }
+  const m = manifestOf(dir)
+  if (!m) throw new Error('The download is damaged')
+  await writeFile(join(dir, 'manifest.json'), JSON.stringify({ ...m, key: got.key }, null, 2))
+  await rm(join(dir, '_metadata'), { recursive: true, force: true }) // Chrome's own notes about the file
+  return String(m.version)
+}
+
 let adding = false
 async function add(what: unknown, owner: BrowserWindow | null): Promise<string> {
   if (adding) return 'Another extension is being added.'
   adding = true
   await mkdir(root(), { recursive: true })
   const temp = join(root(), `new-${randomUUID()}`)
+  const storeId = typeof what === 'string' ? (/^store:([a-p]{32})$/.exec(what)?.[1] ?? '') : ''
+  /** It's here already: this is the newer version that wants more access. */
+  const older = storeId ? list.find((x) => x.id === storeId) : undefined
   try {
     let source: Saved['source'] = 'file'
     let from = temp
@@ -430,6 +475,12 @@ async function add(what: unknown, owner: BrowserWindow | null): Promise<string> 
       source = 'bitwarden'
       await mkdir(temp)
       await fetchBitwarden(temp)
+    } else if (storeId) {
+      if (older && !older.asks) return `${older.name} is already here.`
+      if (storeId === BITWARDEN_STORE_ID && list.some((x) => x.source === 'bitwarden')) return 'Bitwarden is already here.'
+      source = 'store'
+      await mkdir(temp)
+      await fetchStore(temp, storeId)
     } else {
       const folder = what === 'folder'
       const opts: Electron.OpenDialogOptions = folder
@@ -446,27 +497,36 @@ async function add(what: unknown, owner: BrowserWindow | null): Promise<string> 
     const dir = await manifestDir(from)
     const m = dir && manifestOf(dir)
     if (!dir || !m) return "That isn't a Chrome extension."
+    if (m.theme) return "That's a theme for Chrome: it can't change how Auralis looks."
     const name = plainName(dir, m)
-    if (source === 'file') {
-      const access = [...((m.permissions as unknown[]) ?? []), ...((m.host_permissions as unknown[]) ?? [])].filter((p): p is string => typeof p === 'string')
-      const sites = access.some((p) => p === '<all_urls>' || /^(\*|https?):\/\/\*\//.test(p)) || JSON.stringify(m.content_scripts ?? '').includes('*://*/*')
+    if (source !== 'bitwarden') {
+      const access = accessOf(m)
+      const sites = everywhere(access)
       const box: Electron.MessageBoxOptions = {
         type: 'warning',
         title: 'Auralis',
-        message: `Add ${name}?`,
+        message: older ? `The new version of ${name} wants more access. Update it?` : `Add ${name}?`,
         detail: `${sites ? 'It can read and change everything on every website you visit, passwords included.' : 'It can work on some of the pages you visit.'} Only add extensions you trust. Some need parts of Chrome that Auralis doesn't have (VPN extensions, for example).\n\nIt asks for: ${access.join(', ') || 'nothing special'}`,
-        buttons: ['Add', 'Cancel'],
+        buttons: [older ? 'Update' : 'Add', 'Cancel'],
         defaultId: 1,
         cancelId: 1
       }
       if ((await (owner ? dialog.showMessageBox(owner, box) : dialog.showMessageBox(box))).response !== 0) return ''
+    }
+    if (older) {
+      await rm(join(root(), `${older.key}.next`), { recursive: true, force: true })
+      await rename(temp, join(root(), `${older.key}.next`))
+      unload(older.key)
+      await swapIn(older)
+      if (older.enabled) await load(older)
+      return ''
     }
     const key = source === 'bitwarden' ? 'bitwarden' : `x-${randomUUID().slice(0, 8)}`
     const target = join(root(), key)
     await rm(target, { recursive: true, force: true })
     if (dir === temp) await rename(temp, target)
     else await cp(dir, target, { recursive: true })
-    const x: Saved = { key, name, version: String(m.version), enabled: true, source, checked: Date.now() }
+    const x: Saved = { key, name, version: String(m.version), enabled: true, source, checked: Date.now(), ...(storeId && { id: storeId }) }
     if (!(await load(x))) {
       await rm(target, { recursive: true, force: true })
       return `${name} doesn't run in Auralis.`
@@ -476,6 +536,7 @@ async function add(what: unknown, owner: BrowserWindow | null): Promise<string> 
     return ''
   } catch (e) {
     console.error('[extensions] add', e)
+    if (storeId) return `Couldn't get it from the Web Store: ${e instanceof Error ? e.message : e}.`
     return what === 'bitwarden' ? `Couldn't get Bitwarden: ${e instanceof Error ? e.message : e}.` : "That file couldn't be opened."
   } finally {
     await rm(temp, { recursive: true, force: true }).catch(() => undefined)
@@ -484,19 +545,32 @@ async function add(what: unknown, owner: BrowserWindow | null): Promise<string> 
   }
 }
 
-/** A newer Bitwarden is fetched beside the running one and takes its place at the next start. */
-async function updateBitwarden(): Promise<void> {
-  const x = list.find((v) => v.source === 'bitwarden')
-  if (!x || Date.now() - (x.checked ?? 0) < 24 * 3600_000) return
+/** Newer versions are fetched beside the running ones and take their place at the next start. */
+async function updateAll(): Promise<void> {
+  for (const x of [...list]) await update(x)
+}
+
+async function update(x: Saved): Promise<void> {
+  if (x.source === 'file' || Date.now() - (x.checked ?? 0) < 24 * 3600_000) return
   const temp = join(root(), `new-${randomUUID()}`)
   try {
     await mkdir(temp)
-    const version = await fetchBitwarden(temp, x.version)
+    const version = x.source === 'store' ? await fetchStore(temp, x.id!, x.version) : await fetchBitwarden(temp, x.version)
     x.checked = Date.now()
     file.save()
-    if (!version) return
-    await rm(join(root(), 'bitwarden.next'), { recursive: true, force: true })
-    await rename(temp, join(root(), 'bitwarden.next'))
+    if (!version || !list.includes(x)) return
+    if (x.source === 'store') {
+      // More access than you agreed to: it waits for your yes, in Settings.
+      const had = accessOf(manifestOf(join(root(), x.key)) ?? {})
+      if (accessOf(manifestOf(temp) ?? {}).some((p) => !had.includes(p))) {
+        x.asks = version
+        file.save()
+        changed()
+        return
+      }
+    }
+    await rm(join(root(), `${x.key}.next`), { recursive: true, force: true })
+    await rename(temp, join(root(), `${x.key}.next`))
   } catch (e) {
     console.warn('[extensions] update', e) // tried again at the next start
   } finally {
@@ -520,6 +594,7 @@ async function swapIn(x: Saved): Promise<void> {
     throw e
   }
   x.version = String(m.version)
+  delete x.asks
   file.save()
   await rm(old, { recursive: true, force: true })
 }
@@ -552,7 +627,7 @@ function info(ui: number): ExtensionInfo[] {
     const e = loaded.get(x.key)
     const a = e && actions.find((v) => v.id === e.id)
     const text = (page && a?.tabs[page]?.text) || a?.text || ''
-    return { key: x.key, id: e?.id ?? '', name: x.name, version: x.version, enabled: x.enabled, running: !!e, button: !!a, icon: e ? icon(e.id, page) : '', badge: String(text).slice(0, 4) }
+    return { key: x.key, id: e?.id ?? '', name: x.name, version: x.version, enabled: x.enabled, running: !!e, button: !!a, store: x.id, asks: !!x.asks, icon: e ? icon(e.id, page) : '', badge: String(text).slice(0, 4) }
   })
 }
 
@@ -573,7 +648,7 @@ export function setupExtensions(session: Session, popupOpened: (popup: WebConten
   file = new JsonFile('extensions.json', () => list, 100)
   const saved = file.read()
   if (Array.isArray(saved)) {
-    list = (saved as Saved[]).filter((x) => x && /^(bitwarden|x-[0-9a-f]{8})$/.test(x.key) && typeof x.name === 'string' && typeof x.version === 'string')
+    list = (saved as Saved[]).filter((x) => x && /^(bitwarden|x-[0-9a-f]{8})$/.test(x.key) && typeof x.name === 'string' && typeof x.version === 'string' && (x.source !== 'store' || /^[a-p]{32}$/.test(x.id ?? '')))
   }
 
   app.on('web-contents-created', (_e, wc) => {
@@ -587,12 +662,12 @@ export function setupExtensions(session: Session, popupOpened: (popup: WebConten
 
   extensionsReady = (async () => {
     for (const x of list) {
-      if (x.source === 'bitwarden') await swapIn(x).catch((e) => console.error('[extensions] swap', e))
+      if (x.source !== 'file') await swapIn(x).catch((e) => console.error('[extensions] swap', e))
       if (x.enabled) await load(x)
     }
     changed()
   })()
-  setTimeout(() => void updateBitwarden(), 20_000)
+  setTimeout(() => void updateAll(), 20_000)
 
   ipcMain.handle(BROWSER_IPC.extensions, (e) => {
     if (!activePage.has(e.sender.id)) watch(e.sender)

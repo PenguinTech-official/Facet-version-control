@@ -205,11 +205,29 @@ export interface ExtensionInfo {
   running: boolean
   /** It has a toolbar button. */
   button: boolean
+  /** Its id in the Chrome Web Store, if it came from there. */
+  store?: string
+  /** A newer version waits: it wants more access than you agreed to. */
+  asks?: boolean
   icon: string
   badge: string
 }
 
-export type PageTool = 'print' | 'pdf' | 'pip' | 'reader'
+/** The extension a Chrome Web Store page is about; '' on other pages. */
+export const storeExtension = (url: string): string =>
+  /^https:\/\/(?:chromewebstore\.google\.com|chrome\.google\.com\/webstore)\/detail\/(?:[^/?#]+\/)?([a-p]{32})(?:[/?#]|$)/.exec(url)?.[1] ?? ''
+
+/** Bitwarden's place in the store: here it comes from Bitwarden's own releases. */
+export const BITWARDEN_STORE_ID = 'nngceckbapebfimnlniiiahkandclblb'
+
+export type PageTool = 'print' | 'pdf' | 'pip' | 'reader' | 'translate' | 'original' | 'screenshot'
+
+/** How far a sideways swipe is: -1 (back) to 1 (forward), 0 when it is let go; `go` when it was far enough. */
+export interface Swipe {
+  webContentsId: number
+  amount: number
+  go?: 'back' | 'forward'
+}
 
 /** A Chrome or Edge profile bookmarks and history can come from. */
 export interface ImportSource {
@@ -222,18 +240,19 @@ export interface ImportResult {
   error?: string
 }
 
-/** The page in the user's language through Google Translate; '' for pages Google can't reach. */
-export function translateUrl(url: string, language: string): string {
+/** Pages on your own network or PC never go to Google Translate. */
+export function canTranslate(url: string): boolean {
   try {
     const u = new URL(url)
-    if (!/^https?:$/.test(u.protocol) || isLocalHost(u.hostname) || u.username) return ''
-    if (/(^|\.)translate\.goog$|^translate\.google\./.test(u.hostname)) return ''
-    const to = /^zh/i.test(language) ? (/tw|hk|hant/i.test(language) ? 'zh-TW' : 'zh-CN') : language.split('-')[0] || 'en'
-    return `https://translate.google.com/translate?sl=auto&tl=${encodeURIComponent(to)}&u=${encodeURIComponent(url)}`
+    return /^https?:$/.test(u.protocol) && !isLocalHost(u.hostname)
   } catch {
-    return ''
+    return false
   }
 }
+
+/** Google's name for a language: the PC's "en-GB" is "en" there. */
+export const translateLanguage = (language: string): string =>
+  /^zh/i.test(language) ? (/tw|hk|hant/i.test(language) ? 'zh-TW' : 'zh-CN') : language.split('-')[0] || 'en'
 
 export const BROWSER_IPC = {
   // renderer -> main
@@ -294,6 +313,10 @@ export const BROWSER_IPC = {
   /** The page this window shows now (null: the home page). */
   activePage: 'browser:active-page',
   pageTool: 'browser:page-tool',
+  /** main -> renderer: a sideways swipe on the touchpad over a page. */
+  swipe: 'browser:swipe',
+  /** main -> renderer: Ctrl + wheel (dir) or two fingers on the touchpad (pinch: how far) over a page. */
+  zoomStep: 'browser:zoom-step',
   importSources: 'browser:import-sources',
   importRun: 'browser:import-run',
   /** main -> renderer: an extension was added, removed, or changed its button. */

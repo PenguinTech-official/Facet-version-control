@@ -1,11 +1,12 @@
-import { app, ipcMain, webContents, type Session } from 'electron'
+import { app, ipcMain, utilityProcess, webContents, type Session } from 'electron'
 import { createRequire } from 'node:module'
-import { rmSync, statSync } from 'node:fs'
-import { readFile, writeFile } from 'node:fs/promises'
+import { readFile, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { ElectronBlocker } from '@ghostery/adblocker-electron'
 import { stripTracking } from '@shared/browser'
+import { needsEarlyScripts } from '@shared/earlyScripts'
 import { getSettings } from '../settings'
+import buildFiltersPath from './buildFilters?modulePath'
 
 /**
  * Ad and tracker blocking built on Ghostery's filter engine (EasyList, EasyPrivacy and more).
@@ -45,32 +46,41 @@ function activeFor(webContentsId: number | undefined): boolean {
   return !host || !s.adblockAllow.includes(host)
 }
 
+/** Makes a fresh filter file in a helper process (see buildFilters.ts). */
+function buildFilters(file: string): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const child = utilityProcess.fork(buildFiltersPath, [file], { serviceName: 'Auralis filter lists' })
+    const slow = setTimeout(() => child.kill(), 120_000)
+    child.once('exit', (code) => {
+      clearTimeout(slow)
+      if (code === 0) resolve()
+      else reject(new Error('The filter lists could not be built'))
+    })
+  })
+}
+
+async function useFilters(file: string): Promise<void> {
+  const b = ElectronBlocker.deserialize(new Uint8Array(await readFile(file)))
+  b.on('request-blocked', (request) => countBlocked(request.tabId, request.url))
+  b.on('request-redirected', (request) => countBlocked(request.tabId, request.url))
+  blocker = b
+  console.log('[adblock] filters loaded')
+}
+
 function loadBlocker(): Promise<void> {
   if (!loading) {
     const cache = join(app.getPath('userData'), 'adblock-engine-full.bin')
-    // The library reuses its cache forever; drop it after a few days so filter lists stay current.
-    try {
-      if (Date.now() - statSync(cache).mtimeMs > LIST_MAX_AGE) rmSync(cache)
-    } catch {
-      /* no cache yet */
-    }
-    // "Full" = ads, trackers and annoyances, including uBlock Origin's lists with their
-    // harmless stand-in responses, which stop many pages from retrying blocked requests.
-    loading = ElectronBlocker.fromPrebuiltFull(fetch, {
-      path: cache,
-      read: async (p) => new Uint8Array(await readFile(p)),
-      write: (p, data) => writeFile(p, data)
+    loading = (async () => {
+      const made = (await stat(cache).catch(() => null))?.mtimeMs ?? 0
+      // The file from last time works right away (unless it was made by another version), also while a newer one is made.
+      if (made) await useFilters(cache).catch(() => undefined)
+      if (blocker && Date.now() - made < LIST_MAX_AGE) return
+      await buildFilters(cache)
+      await useFilters(cache)
+    })().catch((err) => {
+      loading = null // try again next time a session is set up or the setting is toggled
+      console.error('[adblock] could not load filter lists:', err)
     })
-      .then((b) => {
-        blocker = b
-        b.on('request-blocked', (request) => countBlocked(request.tabId, request.url))
-        b.on('request-redirected', (request) => countBlocked(request.tabId, request.url))
-        console.log('[adblock] filters loaded')
-      })
-      .catch((err) => {
-        loading = null // try again next time a session is set up or the setting is toggled
-        console.error('[adblock] could not load filter lists:', err)
-      })
   }
   return loading
 }
@@ -115,6 +125,19 @@ export function forgetCount(webContentsId: number): void {
   repeatCounts.delete(webContentsId)
 }
 
+/**
+ * What the filters want done inside a page. The library would run its scripts itself, all in one scope: there the second one
+ * that has a "JSONPath" of its own fails, which on YouTube left the ads in and stopped the player. Here each has its own.
+ */
+function pageRules(url: string, event: { frameId: number; processId: number }, msg?: unknown): { css: string; scripts: string[] } {
+  let css = ''
+  const scripts: string[] = []
+  const sender = { insertCSS: (c: string) => (css += c), executeJavaScript: (s: string) => scripts.push(`(function () {${s}\n})();0`) }
+  const collect = { sender, frameId: event.frameId, processId: event.processId } as unknown as Electron.IpcMainInvokeEvent
+  void blocker?.onInjectCosmeticFilters(collect, url, msg as never) // does its work before it returns
+  return { css, scripts }
+}
+
 let ipcRegistered = false
 
 /** Connects a browsing session to the request pipeline. */
@@ -126,7 +149,13 @@ export function attachSession(ses: Session): void {
     // Cosmetic filtering: hides ad placeholders inside pages. The preload script asks for the rules.
     ipcMain.handle('@ghostery/adblocker/inject-cosmetic-filters', (event, url, msg) => {
       if (!blocker || !activeFor(event.sender.id)) return
-      return blocker.onInjectCosmeticFilters(event, url, msg)
+      const { css, scripts } = pageRules(url, event, msg)
+      if (css) void event.sender.insertCSS(css, { cssOrigin: 'user' }).catch(() => undefined)
+      if (!msg && needsEarlyScripts(url)) return // it has them already, see preload/adblock.ts
+      for (const s of scripts) void event.sender.executeJavaScript(s, true).catch(() => undefined)
+    })
+    ipcMain.on('auralis:page-scripts', (event, url: string) => {
+      event.returnValue = blocker && activeFor(event.sender.id) ? pageRules(url, event).scripts : []
     })
     ipcMain.handle('@ghostery/adblocker/is-mutation-observer-enabled', (event) =>
       blocker ? blocker.onIsMutationObserverEnabled(event) : false
@@ -135,6 +164,7 @@ export function attachSession(ses: Session): void {
   try {
     const require = createRequire(__filename)
     ses.registerPreloadScript({ type: 'frame', filePath: require.resolve('@ghostery/adblocker-electron-preload') })
+    ses.registerPreloadScript({ type: 'frame', filePath: join(app.getAppPath(), 'out/preload/adblock.js') })
   } catch (err) {
     console.warn('[adblock] cosmetic filtering unavailable:', err)
   }

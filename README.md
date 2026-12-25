@@ -288,17 +288,29 @@ Settings → Extensions adds **Bitwarden** with one click (from Bitwarden's own 
 fingerprint, updated when Auralis starts) and other Chrome extensions from a .zip, a .crx or an unpacked folder. Their
 buttons sit on the address bar.
 
+**From the Chrome Web Store**: open an extension's page there and press **Add to Auralis** in the bar above the page.
+Auralis shows what it asks for, checks its signature, and keeps it up to date. A new version that wants more access waits
+for your yes in Settings.
+
 - Many Chrome extensions work, not all. VPN extensions can't change the connection here: use the VPN's Windows app, which
   covers Auralis too. Firefox add-ons can't run (a different engine), but most exist for Chrome as well.
 - Only normal tabs have them; private, proxy and Tor windows don't.
 - An extension can read the pages you visit, so add only ones you trust.
 - Bitwarden's shortcuts work in a page: Ctrl Shift Y opens it, Ctrl Shift L fills in a sign-in.
+- Bitwarden offers your sign-ins in the box you click, and a new password when you sign up. To have it fill in by itself,
+  turn on both settings in Bitwarden: Settings → Autofill → "Autofill on page load", and set "Default autofill setting for
+  login items" to autofill on page load.
 
 ## Auralis: page tools and import
 
 The **⋯** button on the address bar has Print (Ctrl P), Save as PDF, Reader view (just the article; Esc closes it),
-Picture-in-picture and Translate. Translate opens the page through Google in a new tab: Google then sees its address and
-text, and nothing is sent until you choose it. It's off for addresses on your own network.
+Picture-in-picture, Screenshot and Translate.
+
+- **Translate** changes the page's text where it stands, into your Windows language; "Show the original" brings it back.
+  Google gets the page's text (not its address), and only once you choose it. It's off for addresses on your own network.
+- **Screenshot** (Ctrl Shift S) copies what you see of the page, and saves it in Pictures › Auralis.
+- **Touchpad**: two fingers sideways go back and forward (Settings → Touchpad turns it off), two fingers apart zoom. Windows
+  keeps swipes with three and four fingers to itself, but its touchpad settings can make one press Ctrl Shift S.
 
 Settings → Import copies bookmarks and history from Chrome or Edge. Nothing changes there, and passwords aren't touched.
 

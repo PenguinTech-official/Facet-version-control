@@ -79,6 +79,8 @@ export interface Settings {
   /** Sites (host names) where the adblocker is turned off. */
   adblockAllow: string[]
   stripTracking: boolean
+  /** Two fingers sideways on the touchpad go back and forward. */
+  swipeNav: boolean
   gpc: boolean
   secureDns: boolean
   /** Unloads background browser tabs after this many minutes (0 = never). */
@@ -141,6 +143,7 @@ export const DEFAULT_SETTINGS: Settings = {
   adblock: true,
   adblockAllow: [],
   stripTracking: true,
+  swipeNav: true,
   gpc: true,
   secureDns: true,
   sleepTabsMin: 15,

@@ -958,6 +958,37 @@ select {
   padding-right: 4px;
 }
 
+/* The arrow that comes in from the side while you swipe back or forward. */
+.swipe-hint {
+  position: absolute;
+  top: calc(50% - 22px);
+  z-index: 5;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: var(--bg-raised);
+  border: 1px solid var(--border-strong);
+  box-shadow: 0 6px 20px #00000040;
+  color: var(--text-dim);
+  opacity: calc(0.25 + var(--swipe) * 0.75);
+  pointer-events: none;
+}
+
+.swipe-hint.back {
+  left: calc(-44px + var(--swipe) * 62px);
+}
+
+.swipe-hint.forward {
+  right: calc(-44px + var(--swipe) * 62px);
+}
+
+.swipe-hint.go {
+  background: var(--accent);
+  color: #fff;
+}
+
 .status-bubble {
   position: absolute;
   left: 0;
@@ -5422,20 +5453,53 @@ button.status-item:hover,
 /* While you use the page, the bar folds to just the address, so it covers as little of the page as it can.
    The pointer, the keyboard (Ctrl+L) or an open menu unfolds it. */
 .app-browser .browser-toolbar {
-  transition: width 160ms var(--ease), height 160ms var(--ease), bottom 160ms var(--ease);
+  --fold: 240ms cubic-bezier(0.3, 0, 0.1, 1);
+  transition: width var(--fold), height var(--fold), bottom var(--fold), gap var(--fold), border-radius var(--fold);
 }
 
+.app-browser .browser-toolbar .popover-anchor,
+.app-browser .browser-toolbar :is(.tool-btn, .omnibox-star) {
+  transition: width var(--fold), opacity var(--fold), visibility var(--fold), background 120ms var(--ease);
+}
+
+.app-browser .browser-toolbar .omnibox {
+  transition: border-color var(--fold), height var(--fold), margin var(--fold);
+}
+
+.app-browser .browser-toolbar .omnibox input {
+  transition: font-size var(--fold);
+}
+
+/* Everything folds in one movement: the same wait and the same pace for the bar and for what is on it. */
 .app-browser .browser.on-page .browser-toolbar:not(.open, :focus-within, :has(.popover)) {
   width: min(260px, calc(100% - 28px));
   height: 28px;
   bottom: 6px;
+  gap: 0;
   border-radius: 10px;
-  transition-delay: 500ms;
 }
 
-.app-browser .browser.on-page .browser-toolbar:not(.open, :focus-within, :has(.popover)) > :not(.omnibox),
-.app-browser .browser.on-page .browser-toolbar:not(.open, :focus-within, :has(.popover)) .omnibox-star {
-  display: none;
+.app-browser .browser.on-page .browser-toolbar:not(.open, :focus-within, :has(.popover)),
+.app-browser .browser.on-page .browser-toolbar:not(.open, :focus-within, :has(.popover)) :is(.omnibox, .omnibox input, .omnibox-star, .tool-btn, .popover-anchor) {
+  transition-delay: 350ms;
+}
+
+.app-browser .browser.on-page .browser-toolbar:not(.open, :focus-within, :has(.popover)) :is(.tool-btn, .omnibox-star) {
+  width: 0;
+  opacity: 0;
+  visibility: hidden;
+  overflow: clip;
+}
+
+.app-browser .browser.on-page .browser-toolbar:not(.open, :focus-within, :has(.popover)) .popover-anchor {
+  visibility: hidden;
+}
+
+/* Folded, the bar's own outline is the only one. */
+.app-browser .browser.on-page .browser-toolbar:not(.open, :focus-within, :has(.popover)) .omnibox {
+  height: 26px;
+  margin: 0;
+  border-color: transparent;
 }
 
 .app-browser .browser.on-page .browser-toolbar:not(.open, :focus-within, :has(.popover)) .omnibox input {
@@ -5458,7 +5522,8 @@ button.status-item:hover,
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .app-browser .browser-toolbar {
+  .app-browser .browser-toolbar,
+  .app-browser .browser-toolbar :is(.omnibox, .omnibox input, .omnibox-star, .tool-btn, .popover-anchor) {
     transition: none;
   }
 }
