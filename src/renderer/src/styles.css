@@ -5378,12 +5378,16 @@ button.status-item:hover,
   color: var(--accent);
 }
 
-/* The page's bar floats at the foot of the card; its menus open upward. */
+/* The page's bar floats over the foot of the page; its menus open upward. */
 .app-browser .browser-toolbar {
-  order: 10;
+  position: absolute;
+  bottom: 10px;
+  left: 0;
+  right: 0;
+  z-index: 30;
   width: min(820px, calc(100% - 28px));
   height: 44px;
-  margin: 8px auto 10px;
+  margin: 0 auto;
   padding: 0 6px;
   border: 1px solid var(--border-strong);
   border-radius: 14px;
@@ -5413,6 +5417,60 @@ button.status-item:hover,
   margin: 0;
   border: none;
   border-radius: 0;
+}
+
+/* While you use the page, the bar folds to just the address, so it covers as little of the page as it can.
+   The pointer, the keyboard (Ctrl+L) or an open menu unfolds it. */
+.app-browser .browser-toolbar {
+  transition: width 160ms var(--ease), height 160ms var(--ease), bottom 160ms var(--ease);
+}
+
+.app-browser .browser.on-page .browser-toolbar:not(.open, :focus-within, :has(.popover)) {
+  width: min(260px, calc(100% - 28px));
+  height: 28px;
+  bottom: 6px;
+  border-radius: 10px;
+  transition-delay: 500ms;
+}
+
+.app-browser .browser.on-page .browser-toolbar:not(.open, :focus-within, :has(.popover)) > :not(.omnibox),
+.app-browser .browser.on-page .browser-toolbar:not(.open, :focus-within, :has(.popover)) .omnibox-star {
+  display: none;
+}
+
+.app-browser .browser.on-page .browser-toolbar:not(.open, :focus-within, :has(.popover)) .omnibox input {
+  font-size: 12px;
+  text-overflow: ellipsis;
+}
+
+.bar-sheet {
+  position: absolute;
+  inset: 0;
+  z-index: 29;
+}
+
+/* Internet Explorer draws in a window of its own, over everything here: the bar keeps its own space below it. */
+.app-browser .browser.ie .browser-toolbar {
+  position: relative;
+  order: 10;
+  bottom: auto;
+  margin: 8px auto 10px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app-browser .browser-toolbar {
+    transition: none;
+  }
+}
+
+/* The home page's suggestions open under its search box. */
+.start-search {
+  position: relative;
+}
+
+.start-search .omnibox-dropdown {
+  top: calc(100% + 8px);
+  color: var(--text);
 }
 
 /* History and bookmarks slide out over the page's left edge. */

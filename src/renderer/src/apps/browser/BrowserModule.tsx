@@ -113,6 +113,8 @@ export default function BrowserModule({ tabId, active }: ModuleProps) {
   const [zoom, setZoom] = useState(1)
   const [find, setFind] = useState<FindState>({ open: false, text: '', active: 0, total: 0 })
   const [downloadsOpen, setDownloadsOpen] = useState(false)
+  /** The pointer is on the bar: it's unfolded (see the styles). */
+  const [onBar, setOnBar] = useState(false)
 
   const omniRef = useRef<HTMLInputElement>(null)
   const findRef = useRef<HTMLInputElement>(null)
@@ -409,8 +411,10 @@ export default function BrowserModule({ tabId, active }: ModuleProps) {
   const canBookmark = !isPrivate && !ie && /^https?:/.test(url)
 
   return (
-    <div className={`browser${isPrivate ? ' private' : ''}`}>
-      <div className="browser-toolbar">
+    <div className={`browser${isPrivate ? ' private' : ''}${ie ? ' ie' : showPage ? ' on-page' : ''}`}>
+      {/* A page doesn't tell when the pointer moves from the bar straight onto it; this sheet over the page does. */}
+      {onBar && showPage && !ie && <div className="bar-sheet" />}
+      <div className={`browser-toolbar${onBar ? ' open' : ''}`} onMouseEnter={() => setOnBar(true)} onMouseLeave={() => setOnBar(false)}>
         <button className="tool-btn" disabled={!nav.back} onClick={() => (ie ? ieGo('back') : view?.goBack())} title="Back (Alt+Left)" aria-label="Back">
           <ArrowLeft size={17} />
         </button>
@@ -486,7 +490,7 @@ export default function BrowserModule({ tabId, active }: ModuleProps) {
         ) : asleep ? (
           <div className="page-message">This tab is asleep to save memory.</div>
         ) : (
-          <StartPage isPrivate={isPrivate} engine={engine} active={active} onNavigate={navigate} />
+          <StartPage isPrivate={isPrivate} route={route} engine={engine} active={active} onNavigate={navigate} />
         )}
 
         {find.open && (

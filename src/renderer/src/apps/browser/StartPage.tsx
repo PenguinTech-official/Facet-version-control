@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
 import { Globe, Search, ShieldCheck, VenetianMask } from 'lucide-react'
-import { SEARCH_ENGINES, toUrl, type HistoryEntry, type SearchEngineId } from '@shared/browser'
+import { SEARCH_ENGINES, toUrl, type HistoryEntry, type Route, type SearchEngineId } from '@shared/browser'
 import { AppIcon } from '../../components/AppIcon'
 import { useBookmarks } from './pageEvents'
+import { SuggestionList, useSuggestions } from './suggestions'
 
 interface Props {
   isPrivate: boolean
+  route: Route
   engine: SearchEngineId
   active: boolean
   onNavigate(url: string): void
@@ -27,7 +29,7 @@ function Tile({ url, title, favicon, onOpen }: { url: string; title: string; fav
 }
 
 /** What a new browser tab shows: a search box, most visited sites and bookmarks. */
-export function StartPage({ isPrivate, engine, active, onNavigate }: Props) {
+export function StartPage({ isPrivate, route, engine, active, onNavigate }: Props) {
   const [text, setText] = useState('')
   const [top, setTop] = useState<HistoryEntry[]>([])
   const bookmarks = useBookmarks((s) => s.bookmarks)
@@ -41,9 +43,11 @@ export function StartPage({ isPrivate, engine, active, onNavigate }: Props) {
     if (active) requestAnimationFrame(() => inputRef.current?.focus())
   }, [active])
 
-  const submit = (): void => {
-    const url = toUrl(text, engine)
-    if (url) onNavigate(url)
+  const { rows, sel, setSel, ask, forget, move } = useSuggestions(engine, route)
+  const go = (url: string): void => {
+    if (!url) return
+    forget()
+    onNavigate(url)
   }
 
   return (
@@ -61,12 +65,25 @@ export function StartPage({ isPrivate, engine, active, onNavigate }: Props) {
           <input
             ref={inputRef}
             value={text}
-            onChange={(e) => setText(e.target.value)}
-            onKeyDown={(e) => e.key === 'Enter' && submit()}
+            onChange={(e) => {
+              setText(e.target.value)
+              ask(e.target.value)
+            }}
+            onKeyDown={(e) => {
+              if (move(e.key)) e.preventDefault()
+              else if (e.key === 'Enter') go(rows[sel]?.url ?? toUrl(text, engine))
+              else if (e.key === 'Escape') forget()
+            }}
+            onBlur={forget}
+            role="combobox"
+            aria-expanded={rows.length > 0}
+            aria-controls="start-list"
+            aria-activedescendant={rows.length > 0 ? `start-list-${sel}` : undefined}
             placeholder={`Search ${SEARCH_ENGINES[engine].name} or type an address`}
             aria-label="Search or type an address"
             spellCheck={false}
           />
+          <SuggestionList id="start-list" rows={rows} sel={sel} onSelect={setSel} onPick={go} />
         </div>
       </div>
 

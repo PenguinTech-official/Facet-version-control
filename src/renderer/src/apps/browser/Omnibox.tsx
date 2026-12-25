@@ -1,7 +1,8 @@
-import { forwardRef, useEffect, useRef, useState } from 'react'
-import { Bookmark as BookmarkIcon, Clock, Globe, Lock, Search, Star, TriangleAlert, VenetianMask } from 'lucide-react'
-import { SEARCH_ENGINES, toUrl, type Route, type SearchEngineId, type Suggestion } from '@shared/browser'
+import { forwardRef, useEffect, useState } from 'react'
+import { Lock, Search, Star, TriangleAlert, VenetianMask } from 'lucide-react'
+import { SEARCH_ENGINES, toUrl, type Route, type SearchEngineId } from '@shared/browser'
 import { useStore } from '../../store'
+import { SuggestionList, pretty, useSuggestions } from './suggestions'
 import { TorBadge } from './TorBadge'
 
 const useTorOn = (): boolean => useStore((s) => s.settings.privateTor)
@@ -21,91 +22,32 @@ interface Props {
   onResetZoom(): void
 }
 
-interface Row {
-  url: string
-  label: string
-  detail?: string
-  favicon?: string
-  kind: 'go' | 'search' | Suggestion['kind']
-}
-
-/** Shows the address without the scheme when the box isn't being edited. */
-function pretty(url: string): string {
-  return url.replace(/^https:\/\//, '').replace(/^([^/]+)\/$/, '$1')
-}
-
 export const Omnibox = forwardRef<HTMLInputElement, Props>(function Omnibox(props, ref) {
   const { url, isPrivate, engine, bookmarked, canBookmark, zoom, onNavigate, onToggleBookmark, onResetZoom } = props
   const [text, setText] = useState('')
   const [focused, setFocused] = useState(false)
-  const [suggestions, setSuggestions] = useState<Suggestion[]>([])
-  const [sel, setSel] = useState(0)
-  const [editing, setEditing] = useState(false)
-  const [ideas, setIdeas] = useState<string[]>([]) // the search engine's suggestions
-  const query = useRef(0)
-  const askTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
-  useEffect(() => () => clearTimeout(askTimer.current), [])
+  const { rows, sel, setSel, ask, forget, move } = useSuggestions(engine, props.route)
 
   useEffect(() => {
     if (!focused) setText(pretty(url))
   }, [url, focused])
 
-  const typed = text.trim()
-  const rows: Row[] = []
-  if (editing && typed) {
-    const target = toUrl(typed, engine)
-    const isSearch = target.startsWith(SEARCH_ENGINES[engine].url.split('%s')[0])
-    rows.push(
-      isSearch
-        ? { url: target, label: typed, detail: `Search ${SEARCH_ENGINES[engine].name}`, kind: 'search' }
-        : { url: target, label: target, detail: 'Go to address', kind: 'go' }
-    )
-    // Pages you know first (two of them), then the search engine's ideas, then the rest.
-    const known = suggestions.filter((s) => s.url !== target)
-    const page = (s: Suggestion): Row => ({ url: s.url, label: s.title || s.url, detail: pretty(s.url), favicon: s.favicon, kind: s.kind })
-    rows.push(...known.slice(0, 2).map(page))
-    for (const idea of ideas) rows.push({ url: SEARCH_ENGINES[engine].url.replace('%s', encodeURIComponent(idea)), label: idea, kind: 'search' })
-    rows.push(...known.slice(2, ideas.length ? 4 : undefined).map(page))
-  }
-
   const change = (value: string): void => {
     setText(value)
-    setEditing(true)
-    setSel(0)
-    const id = ++query.current
-    clearTimeout(askTimer.current)
-    if (!value.trim()) {
-      setIdeas([])
-      return setSuggestions([])
-    }
-    // The last ideas stay until new ones come, so the list doesn't jump; the wait keeps half-typed words here.
-    askTimer.current = setTimeout(() => {
-      window.facet.browser.searchSuggest(value, props.route).then((list) => id === query.current && setIdeas(list))
-    }, 180)
-    window.facet.browser.suggest(value).then((list) => id === query.current && setSuggestions(list))
-  }
-
-  const forget = (): void => {
-    query.current++ // answers still on their way are for text that's gone
-    clearTimeout(askTimer.current)
-    setSuggestions([])
-    setIdeas([])
+    ask(value)
   }
 
   const go = (target: string): void => {
     if (!target) return
-    setEditing(false)
     forget()
     ;(document.activeElement as HTMLElement | null)?.blur()
     onNavigate(target)
   }
 
   const onKeyDown = (e: React.KeyboardEvent<HTMLInputElement>): void => {
-    if (e.key === 'ArrowDown' && rows.length) setSel((i) => Math.min(i + 1, rows.length - 1))
-    else if (e.key === 'ArrowUp' && rows.length) setSel((i) => Math.max(i - 1, 0))
-    else if (e.key === 'Enter') go(rows[sel]?.url ?? toUrl(typed, engine))
+    if (move(e.key)) return e.preventDefault()
+    if (e.key === 'Enter') go(rows[sel]?.url ?? toUrl(text, engine))
     else if (e.key === 'Escape') {
-      setEditing(false)
       setText(url)
       e.currentTarget.blur()
     } else return
@@ -138,7 +80,6 @@ export const Omnibox = forwardRef<HTMLInputElement, Props>(function Omnibox(prop
         }}
         onBlur={() => {
           setFocused(false)
-          setEditing(false)
           forget()
         }}
       />
@@ -158,36 +99,7 @@ export const Omnibox = forwardRef<HTMLInputElement, Props>(function Omnibox(prop
         </button>
       )}
 
-      {focused && rows.length > 0 && (
-        <div className="omnibox-dropdown" role="listbox" onMouseDown={(e) => e.preventDefault()}>
-          {rows.map((r, i) => (
-            <div
-              key={r.kind + r.url}
-              role="option"
-              aria-selected={i === sel}
-              className={`omnibox-row${i === sel ? ' selected' : ''}`}
-              onMouseMove={() => setSel(i)}
-              onClick={() => go(r.url)}
-            >
-              <span className="omnibox-row-icon">
-                {r.favicon ? (
-                  <img src={r.favicon} alt="" width={16} height={16} />
-                ) : r.kind === 'search' ? (
-                  <Search size={15} />
-                ) : r.kind === 'bookmark' ? (
-                  <BookmarkIcon size={15} />
-                ) : r.kind === 'history' ? (
-                  <Clock size={15} />
-                ) : (
-                  <Globe size={15} />
-                )}
-              </span>
-              <span className="omnibox-row-label">{r.label}</span>
-              {r.detail && <span className="omnibox-row-detail">{r.detail}</span>}
-            </div>
-          ))}
-        </div>
-      )}
+      {focused && <SuggestionList id="omnibox-list" rows={rows} sel={sel} onSelect={setSel} onPick={go} />}
     </div>
   )
 })
