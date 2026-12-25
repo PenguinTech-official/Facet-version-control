@@ -4,6 +4,7 @@ import {
   clipboard,
   ipcMain,
   Menu,
+  MenuItem,
   session,
   webContents,
   type MenuItemConstructorOptions,
@@ -19,7 +20,10 @@ import { addVisit, clearHistory, listBookmarks, listHistory, loadLibrary, remove
 import { saveSession, takeSession } from './session'
 import { applyProxy, proxyChanged, proxyLine } from './proxy'
 import { answerFor, loginFor, saveLogin, showRoute, throughRelay, tryProxy } from './proxyLogin'
+import { extensionKey, extensionMenu, extensionsReady, isExtensionPage, restartExtensions, setupExtensions } from './extensions'
 import { setupIe } from './ie'
+import { setupImport } from './importData'
+import { setupPageTools } from './pageTools'
 import { setupSignIn } from './signIn'
 import { restartTor, startTor, stopTor, torStatus } from './tor'
 import type { Settings } from '@shared/types'
@@ -263,8 +267,12 @@ function contextMenu(wc: WebContents, p: Electron.ContextMenuParams): void {
       { type: 'separator' }
     )
   }
-  items.push({ label: 'Inspect', click: () => wc.inspectElement(p.x, p.y) })
-  Menu.buildFromTemplate(items).popup()
+  const menu = Menu.buildFromTemplate(items)
+  const more = extensionMenu(wc, p)
+  for (const m of more) menu.append(m)
+  if (more.length) menu.append(new MenuItem({ type: 'separator' }))
+  menu.append(new MenuItem({ label: 'Inspect', click: () => wc.inspectElement(p.x, p.y) }))
+  menu.popup()
 }
 
 /**
@@ -346,7 +354,9 @@ function setupPage(wc: WebContents): void {
   // Forward Facet's shortcuts to the window that hosts this page.
   wc.on('before-input-event', (event, input) => {
     const host = wc.hostWebContents
-    if (!host || host.isDestroyed() || !isAppShortcut(input)) return
+    if (!host || host.isDestroyed()) return
+    if (extensionKey(wc, input)) return event.preventDefault()
+    if (!isAppShortcut(input)) return
     event.preventDefault()
     host.send('facet:forwarded-key', {
       key: input.key,
@@ -379,6 +389,13 @@ export function setupBrowser(): void {
   setupProxyLogin()
   setupIe()
   setupSignIn((ses) => ses === normal || ses === direct)
+  setupExtensions(normal, (popup, owner) => {
+    const id = popup.id
+    popupHosts.set(id, owner)
+    popup.once('destroyed', () => popupHosts.delete(id))
+  })
+  setupPageTools((wc) => isBrowserSession(wc.session))
+  setupImport(bookmarksChanged)
   void applyNetwork(getSettings())
 
   onSettingsChange((next, prev) => {
@@ -400,7 +417,8 @@ export function setupBrowser(): void {
       prefs.plugins = true // built-in PDF viewer
       const partition = params.partition
       if (!Object.values(PARTITION).includes(partition as (typeof PARTITION)[Route])) event.preventDefault()
-      if (params.src && !/^(https?|about|data|file):/i.test(params.src)) event.preventDefault()
+      const own = partition === PARTITION.normal && isExtensionPage(params.src ?? '')
+      if (params.src && !own && !/^(https?|about|data|file):/i.test(params.src)) event.preventDefault()
     })
 
     // Pages created in a browser session: tabs and their popups.
@@ -437,6 +455,11 @@ export function setupBrowser(): void {
   registerIpc()
 }
 
+function bookmarksChanged(): void {
+  const list = listBookmarks()
+  for (const w of BrowserWindow.getAllWindows()) if (!w.webContents.isDestroyed()) w.webContents.send(BROWSER_IPC.bookmarksChanged, list)
+}
+
 function registerIpc(): void {
   ipcMain.on(BROWSER_IPC.addVisit, (_e, v) => addVisit(v ?? {}))
   ipcMain.handle(BROWSER_IPC.suggest, (_e, q) => suggest(q))
@@ -445,8 +468,7 @@ function registerIpc(): void {
   ipcMain.handle(BROWSER_IPC.bookmarks, () => listBookmarks())
   ipcMain.handle(BROWSER_IPC.toggleBookmark, (_e, v) => {
     const added = toggleBookmark(v ?? {})
-    const list = listBookmarks()
-    for (const w of BrowserWindow.getAllWindows()) w.webContents.send(BROWSER_IPC.bookmarksChanged, list)
+    bookmarksChanged()
     return added
   })
   ipcMain.handle(BROWSER_IPC.favicon, (_e, url: unknown, route: unknown) => fetchFavicon(url, isRoute(route) ? route : 'private'))
@@ -464,11 +486,16 @@ function registerIpc(): void {
     clearHistory()
     await clearCertExceptions()
     await Promise.all([normal, direct, viaProxy].flatMap((x) => [x.clearStorageData(), x.clearCache(), x.clearAuthCache()]))
+    await restartExtensions()
   })
   ipcMain.handle(BROWSER_IPC.history, (_e, query: unknown, limit: unknown) => listHistory(query, Number(limit) || 300))
   ipcMain.on(BROWSER_IPC.historyRemove, (_e, url: unknown) => removeHistory(url))
   ipcMain.handle(BROWSER_IPC.historyClear, () => clearHistory())
-  ipcMain.handle(BROWSER_IPC.sessionTake, () => (getSettings().browserRestore ? takeSession() : null))
+  ipcMain.handle(BROWSER_IPC.sessionTake, async () => {
+    // The first page waits for the extensions (they only join pages that open after them), but not for long.
+    await Promise.race([extensionsReady, new Promise((r) => setTimeout(r, 3000))])
+    return getSettings().browserRestore ? takeSession() : null
+  })
   ipcMain.on(BROWSER_IPC.sessionSave, (_e, s: unknown) => saveSession(s))
   ipcMain.handle(BROWSER_IPC.proxyCheck, async (_e, url: unknown) => {
     if (typeof url !== 'string' || !/^https?:\/\/[^\s]{1,2000}$/i.test(url)) return ''

@@ -282,6 +282,26 @@ While you type words in the address bar, your search engine's suggestions appear
 Addresses (also half-typed ones), paths and e-mail addresses are never sent, and private and Tor tabs never ask. Off
 switch: Settings → Search suggestions.
 
+## Auralis: extensions
+
+Settings → Extensions adds **Bitwarden** with one click (from Bitwarden's own releases, checked against their
+fingerprint, updated when Auralis starts) and other Chrome extensions from a .zip, a .crx or an unpacked folder. Their
+buttons sit on the address bar.
+
+- Many Chrome extensions work, not all. VPN extensions can't change the connection here: use the VPN's Windows app, which
+  covers Auralis too. Firefox add-ons can't run (a different engine), but most exist for Chrome as well.
+- Only normal tabs have them; private, proxy and Tor windows don't.
+- An extension can read the pages you visit, so add only ones you trust.
+- Bitwarden's shortcuts work in a page: Ctrl Shift Y opens it, Ctrl Shift L fills in a sign-in.
+
+## Auralis: page tools and import
+
+The **⋯** button on the address bar has Print (Ctrl P), Save as PDF, Reader view (just the article; Esc closes it),
+Picture-in-picture and Translate. Translate opens the page through Google in a new tab: Google then sees its address and
+text, and nothing is sent until you choose it. It's off for addresses on your own network.
+
+Settings → Import copies bookmarks and history from Chrome or Edge. Nothing changes there, and passwords aren't touched.
+
 ## Auralis: Internet Explorer mode
 
 For cameras and recorders whose live view needs an old ActiveX plug-in. Open the device, click the **screen button** beside

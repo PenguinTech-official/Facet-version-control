@@ -47,6 +47,8 @@ const isFolder = (p: string): boolean => {
 const launchFiles = new Map<number, string[]>()
 /** Which Hub page a window shows. */
 const views = new Map<number, WindowView>()
+/** This app's own windows: Auralis can also have ones that belong to an extension. */
+const own = new Set<BrowserWindow>()
 let hubSettings: BrowserWindow | null = null
 let hubShow: ((near: null) => void) | null = null
 /** Windows whose page has unsaved work (see IPC.setCloseGuard). */
@@ -110,7 +112,7 @@ if (!app.requestSingleInstanceLock({ app: appId })) {
 
   // Settings are shared: changes made here or in another Facet app reach every window.
   onSettingsChange((next) => {
-    for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.webContents.send(IPC.settingsChanged, next)
+    for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed() && !w.webContents.isDestroyed()) w.webContents.send(IPC.settingsChanged, next)
   })
 
   app.on('window-all-closed', () => {
@@ -164,6 +166,8 @@ function openHubSettings(): void {
 /** Loads the UI into a window (the Hub tells it which page). */
 function loadUi(win: BrowserWindow, view?: WindowView): void {
   const id = win.webContents.id
+  own.add(win)
+  win.once('closed', () => own.delete(win))
   if (view) views.set(id, view)
   win.on('closed', () => views.delete(id))
   if (!app.isPackaged && process.env.ELECTRON_RENDERER_URL) win.loadURL(process.env.ELECTRON_RENDERER_URL)
@@ -173,7 +177,7 @@ function loadUi(win: BrowserWindow, view?: WindowView): void {
 function createWindow(files: string[], view?: 'settings' | 'private'): BrowserWindow {
   const settings = getSettings()
   const dark = isDark()
-  const saved = BrowserWindow.getAllWindows().length === 0 ? settings.windowBounds[appId] : undefined
+  const saved = own.size === 0 ? settings.windowBounds[appId] : undefined
   const [w, h] = SIZES[appId]
   const bounds = saved && isOnScreen(saved) ? saved : { width: w, height: h }
 
@@ -294,7 +298,8 @@ function isOnScreen(b: { x: number; y: number; width: number; height: number }):
  */
 export function openApp(id: AppId, files: string[] = [], relaunch = false): void {
   if (id === appId) {
-    const existing = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
+    const focused = BrowserWindow.getFocusedWindow()
+    const existing = focused && own.has(focused) ? focused : [...own][0]
     // Devora: a folder gets its own window (like VS Code); single files go to the open window.
     if (appId === 'editor' && files.some(isFolder)) {
       createWindow([files.find(isFolder)!])

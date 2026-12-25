@@ -17,6 +17,7 @@ import { ProxyProblem, TorProblem, isProxyError } from './ProxyProblem'
 import { usePageEvents, useBookmarks } from './pageEvents'
 import { ConnectionButton, DownloadsButton, ShieldButton } from './Popovers'
 import { StartPage } from './StartPage'
+import { ExtensionButtons, ToolsButton } from './Tools'
 
 const ZOOM_STEPS = [0.33, 0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3]
 
@@ -286,6 +287,12 @@ export default function BrowserModule({ tabId, active }: ModuleProps) {
     if (view && ready && zoom !== 1) view.setZoomFactor(zoom)
   }, [view, ready, url, zoom])
 
+  // Extensions work on the page this window shows; on the home page and in Internet Explorer mode there's none.
+  useEffect(() => {
+    if (active && !isPrivate) window.facet.browser.activePage(src && !asleep && !ie && ready ? wcId : null)
+  }, [active, isPrivate, src, asleep, ie, ready, wcId])
+  useEffect(() => window.facet.browser.onExtensionTab((v) => v.webContentsId === wcId && useStore.getState().closeTab(tabId)), [wcId, tabId])
+
   // ---------- sleeping tabs ----------
 
   const hiddenSince = useRef<number | null>(null)
@@ -348,6 +355,10 @@ export default function BrowserModule({ tabId, active }: ModuleProps) {
     if (e.altKey && k === 'arrowleft') return view.canGoBack() && view.goBack(), true
     if (e.altKey && k === 'arrowright') return view.canGoForward() && view.goForward(), true
     if (ctrl && k === 'd') return toggleBookmark(), true
+    if (ctrl && !e.shiftKey && k === 'p') {
+      if (wcId !== null) void window.facet.browser.pageTool(wcId, 'print').then((why) => why && setNote({ text: why }))
+      return true
+    }
     if (ctrl && (k === '=' || k === '+')) return zoomStep(1), true
     if (ctrl && k === '-') return zoomStep(-1), true
     if (ctrl && k === '0') return setZoomLevel(1), true
@@ -449,6 +460,8 @@ export default function BrowserModule({ tabId, active }: ModuleProps) {
         <IeButton url={showPage ? url : ''} route={route} />
         {!isPrivate && <ConnectionButton />}
         {!ie && <ShieldButton url={url} blocked={blocked} onReload={() => reload()} />}
+        {active && route === 'normal' && <ExtensionButtons />}
+        {!ie && <ToolsButton url={showPage ? url : ''} wcId={showPage && ready ? wcId : null} isPrivate={isPrivate} onNote={(text) => setNote({ text })} />}
         {active && <DownloadsButton forceOpen={downloadsOpen} onClosed={() => setDownloadsOpen(false)} />}
       </div>
 

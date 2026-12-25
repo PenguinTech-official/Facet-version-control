@@ -20,7 +20,7 @@ function uniquePath(dir: string, name: string): string {
 }
 
 function broadcast(info: DownloadItem): void {
-  for (const w of BrowserWindow.getAllWindows()) w.webContents.send('browser:download-updated', info)
+  for (const w of BrowserWindow.getAllWindows()) if (!w.webContents.isDestroyed()) w.webContents.send('browser:download-updated', info)
 }
 
 export function attachDownloads(ses: Session, isPrivate: boolean): void {
@@ -89,7 +89,7 @@ export function downloadAction(id: unknown, action: DownloadAction): void {
     case 'remove':
       if (info.state === 'progressing' || info.state === 'paused') item.cancel()
       items.delete(id)
-      for (const w of BrowserWindow.getAllWindows()) w.webContents.send('browser:download-updated', { ...info, state: 'removed' })
+      for (const w of BrowserWindow.getAllWindows()) if (!w.webContents.isDestroyed()) w.webContents.send('browser:download-updated', { ...info, state: 'removed' })
       break
   }
 }

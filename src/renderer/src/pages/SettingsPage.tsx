@@ -1,6 +1,6 @@
 import type React from 'react'
 import { useEffect, useState } from 'react'
-import { SEARCH_ENGINES, ieHost, parseProxy, type SearchEngineId } from '@shared/browser'
+import { SEARCH_ENGINES, ieHost, parseProxy, type ImportSource, type SearchEngineId } from '@shared/browser'
 import { X } from 'lucide-react'
 import { APPS, SUITE_APPS, type Settings } from '@shared/types'
 import type { HubStatus } from '@shared/recent'
@@ -9,6 +9,7 @@ import { Select } from '../components/Select'
 import { UpdateSettings } from '../components/UpdatePrompt'
 import { useStore } from '../store'
 import { proxyText } from '../apps/browser/ProxyProblem'
+import { useExtensions } from '../apps/browser/Tools'
 import { torLabel, useTorStatus } from '../apps/browser/useTor'
 
 const ACCENTS = ['#7C6BFF', '#22D3EE', '#0EA5E9', '#A855F7', '#10B981', '#F59E0B', '#F43F5E']
@@ -264,6 +265,10 @@ function BrowserSettings() {
         </Row>
       </section>
 
+      <Extensions />
+
+      <ImportSettings />
+
       <IeSites />
 
       <ProxySettings />
@@ -316,6 +321,102 @@ function BrowserSettings() {
         </Row>
       </section>
     </>
+  )
+}
+
+/** Chrome extensions: Bitwarden with one click, others from a file. */
+function Extensions() {
+  const list = useExtensions()
+  const [busy, setBusy] = useState('')
+  const [error, setError] = useState('')
+  const [removing, setRemoving] = useState('')
+  const add = async (what: 'bitwarden' | 'file' | 'folder'): Promise<void> => {
+    setBusy(what)
+    setError('')
+    setError(await window.facet.browser.extensionAdd(what))
+    setBusy('')
+  }
+  return (
+    <section id="settings-extensions">
+      <h2>Extensions</h2>
+      {list.map((x) => (
+        <Row key={x.key} label={x.name} hint={`Version ${x.version}${x.enabled && !x.running ? '. It could not start.' : x.key === 'bitwarden' ? '. Updates itself when Auralis starts.' : ''}`}>
+          {removing === x.key ? (
+            <span className="btn-row">
+              <button className="btn" onClick={() => setRemoving('')}>
+                Cancel
+              </button>
+              <button className="btn danger" onClick={() => (setRemoving(''), void window.facet.browser.extensionRemove(x.key))}>
+                Remove with its data
+              </button>
+            </span>
+          ) : (
+            <span className="btn-row">
+              <button className="btn" onClick={() => setRemoving(x.key)}>
+                Remove…
+              </button>
+              <Toggle label={x.name} value={x.enabled} onChange={(on) => void window.facet.browser.extensionEnable(x.key, on)} />
+            </span>
+          )}
+        </Row>
+      ))}
+      {!list.some((x) => x.key === 'bitwarden') && (
+        <Row label="Bitwarden" hint="The password manager's own extension, about 35 MB from Bitwarden's page on GitHub. It keeps your passwords; Auralis never sees them.">
+          <button className="btn primary" disabled={busy !== ''} onClick={() => void add('bitwarden')}>
+            {busy === 'bitwarden' ? 'Downloading…' : 'Add'}
+          </button>
+        </Row>
+      )}
+      <Row label="Other Chrome extensions" hint="From a .zip or .crx file, or an unpacked folder. Many work, not all: VPN extensions can't change the connection here. Firefox add-ons don't work. Not used in private, proxy or Tor windows.">
+        <span className="btn-row">
+          <button className="btn" disabled={busy !== ''} onClick={() => void add('file')}>
+            File…
+          </button>
+          <button className="btn" disabled={busy !== ''} onClick={() => void add('folder')}>
+            Folder…
+          </button>
+        </span>
+      </Row>
+      {error && (
+        <p className="setting-hint setting-error" role="alert">
+          {error}
+        </p>
+      )}
+    </section>
+  )
+}
+
+function ImportSettings() {
+  const [sources, setSources] = useState<ImportSource[] | null>(null)
+  const [from, setFrom] = useState('')
+  const [state, setState] = useState<'idle' | 'busy' | string>('idle')
+  useEffect(() => {
+    void window.facet.browser.importSources().then((s) => {
+      setSources(s)
+      setFrom(s[0]?.id ?? '')
+    })
+  }, [])
+  const start = async (): Promise<void> => {
+    setState('busy')
+    const r = await window.facet.browser.importRun(from)
+    const done = r.bookmarks === undefined ? '' : `Added ${r.bookmarks} bookmark${r.bookmarks === 1 ? '' : 's'} and ${r.pages} page${r.pages === 1 ? '' : 's'} of history.`
+    setState([done, r.error].filter(Boolean).join(' '))
+  }
+  const said = state !== 'idle' && state !== 'busy' ? state : ''
+  return (
+    <section id="settings-import">
+      <h2>Import</h2>
+      <Row label="Bookmarks and history" hint={said || (sources?.length === 0 ? "Chrome and Edge have nothing to import on this PC." : "Copies them from Chrome or Edge. Nothing changes there, and passwords aren't touched.")}>
+        {!!sources?.length && (
+          <span className="btn-row">
+            <Select aria-label="Import from" value={from} onChange={setFrom} options={sources.map((s) => ({ value: s.id, label: s.name }))} />
+            <button className="btn" disabled={state === 'busy'} onClick={() => void start()}>
+              {state === 'busy' ? 'Importing…' : 'Import'}
+            </button>
+          </span>
+        )}
+      </Row>
+    </section>
   )
 }
 

@@ -331,6 +331,21 @@ Each step was shown as a mockup first and built after the user picked an option.
   Not handled: sites' own sign-in boxes (HTTP Basic, as some routers and recorders use).
 - **Auralis tabs**: 4 px apart, outlines drawn inside; rounded rectangles, 40 px rounded squares when the rail is folded.
 
+### 0.6.0 (25 Dec 2026)
+- **Chrome extensions in Auralis** (extensions.ts), normal session only: Electron runs them, electron-chrome-extensions
+  (MIT) adds tabs, the button and menus. Import it only after the app is ready (it registers a scheme and would replace
+  Facet's). Folders in userData/extensions must keep their path: Chrome makes the id, and so the vault's data, from it.
+  Our own pop-up window; the active tab is null on the home page so nothing hidden is filled. removeTab/removeWindow are
+  also called for tabs that are closing already: act a moment later, only on what still exists. A message to a window
+  whose page is gone throws, and an uncaught error in main shows a box and stops everything.
+- **Bitwarden**: from GitHub releases (browser-v*), SHA-256 checked; updates go to bitwarden.next and are swapped in at
+  the next start. Tested with a made-up sign-in; a real account was not tested.
+- **Limits**: chrome.proxy is refused, so VPN extensions don't work; no side panel; no Firefox add-ons. Proton Mail,
+  Calendar and Drive open as websites; Proton VPN needs its Windows app; Proton Pass's extension wasn't tried.
+- **Page tools** (pageTools.ts, reader.ts, Tools.tsx): print, PDF, picture-in-picture, reader view in the page itself
+  (isolated world, shadow root), Google Translate in a new tab. **Import** from Chrome and Edge (importData.ts, node:sqlite).
+- **Address bar** floats over the page and folds; the home page's box has suggestions.
+
 ### 0.5.2 (25 Dec 2026)
 - **Netrix sign-in is filled in again after a sign-out** (signIn.ts): it was used once and forgotten, but a camera signs
   you out after a while, and CP Plus then shows its login without loading a page. The sign-in now belongs to the tab

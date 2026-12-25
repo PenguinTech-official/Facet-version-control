@@ -21,7 +21,7 @@ const exePath = (): string =>
 
 function setStatus(next: TorStatus): void {
   status = next
-  for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.webContents.send(BROWSER_IPC.torChanged, status)
+  for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed() && !w.webContents.isDestroyed()) w.webContents.send(BROWSER_IPC.torChanged, status)
 }
 
 export const torStatus = (): TorStatus => status

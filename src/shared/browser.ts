@@ -194,6 +194,47 @@ export type IeEvent =
   | { type: 'filled'; ok: boolean; name: string }
   | { type: 'ended' }
 
+/** An installed Chrome extension, as Settings and the address bar show it. */
+export interface ExtensionInfo {
+  key: string
+  /** Chrome's id; '' while it isn't running. */
+  id: string
+  name: string
+  version: string
+  enabled: boolean
+  running: boolean
+  /** It has a toolbar button. */
+  button: boolean
+  icon: string
+  badge: string
+}
+
+export type PageTool = 'print' | 'pdf' | 'pip' | 'reader'
+
+/** A Chrome or Edge profile bookmarks and history can come from. */
+export interface ImportSource {
+  id: string
+  name: string
+}
+export interface ImportResult {
+  bookmarks?: number
+  pages?: number
+  error?: string
+}
+
+/** The page in the user's language through Google Translate; '' for pages Google can't reach. */
+export function translateUrl(url: string, language: string): string {
+  try {
+    const u = new URL(url)
+    if (!/^https?:$/.test(u.protocol) || isLocalHost(u.hostname) || u.username) return ''
+    if (/(^|\.)translate\.goog$|^translate\.google\./.test(u.hostname)) return ''
+    const to = /^zh/i.test(language) ? (/tw|hk|hant/i.test(language) ? 'zh-TW' : 'zh-CN') : language.split('-')[0] || 'en'
+    return `https://translate.google.com/translate?sl=auto&tl=${encodeURIComponent(to)}&u=${encodeURIComponent(url)}`
+  } catch {
+    return ''
+  }
+}
+
 export const BROWSER_IPC = {
   // renderer -> main
   addVisit: 'browser:add-visit',
@@ -244,7 +285,21 @@ export const BROWSER_IPC = {
   openTab: 'browser:open-tab',
   blockedCount: 'browser:blocked-count',
   permissionRequest: 'browser:permission-request',
-  findInPage: 'browser:find-in-page'
+  findInPage: 'browser:find-in-page',
+  extensions: 'browser:extensions',
+  extensionAdd: 'browser:extension-add',
+  extensionEnable: 'browser:extension-enable',
+  extensionRemove: 'browser:extension-remove',
+  extensionClick: 'browser:extension-click',
+  /** The page this window shows now (null: the home page). */
+  activePage: 'browser:active-page',
+  pageTool: 'browser:page-tool',
+  importSources: 'browser:import-sources',
+  importRun: 'browser:import-run',
+  /** main -> renderer: an extension was added, removed, or changed its button. */
+  extensionsChanged: 'browser:extensions-changed',
+  /** main -> renderer: an extension closes a tab. */
+  extensionTab: 'browser:extension-tab'
 } as const
 
 /** A certificate Auralis refused for a page (for its warning page). */

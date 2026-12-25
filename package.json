@@ -1,7 +1,7 @@
 {
   "name": "facet",
   "productName": "Facet",
-  "version": "0.5.2",
+  "version": "0.6.0",
   "description": "Facet: Auralis (browser), Veyra (video player), Devora (code editor), Zyvera (archives), Lumora (images), Docura (PDF), Sonora (music) and Elaris (email). Separate apps, one install.",
   "main": "./out/main/index.js",
   "private": true,
@@ -19,6 +19,7 @@
     "@ffprobe-installer/ffprobe": "^2.1.2",
     "@ghostery/adblocker-electron": "^2.20.3",
     "7z-wasm": "^1.2.0",
+    "electron-chrome-extensions": "4.10.0",
     "electron-updater": "^6.8.11",
     "ffmpeg-static": "^5.3.0",
     "imapflow": "^2.12.3",

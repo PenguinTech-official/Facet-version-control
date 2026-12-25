@@ -20,5 +20,7 @@ Third-party software included:
 - ImapFlow, Nodemailer and mailparser (Elaris), MIT licenses. DOMPurify, Apache 2.0 / MPL 2.0.
 - node-pty and xterm.js (Devora terminal), MIT licenses.
 - electron-updater (updates from the GitHub Releases of Facet), MIT License.
+- electron-chrome-extensions (extensions in Auralis), MIT License, Copyright (c) 2021 Samuel Maddock. Bitwarden is not
+  part of Facet: it is downloaded from Bitwarden's own releases when you add it.
 
 Facet's own files are provided as is, without warranty of any kind.

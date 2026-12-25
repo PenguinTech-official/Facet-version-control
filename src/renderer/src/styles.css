@@ -6767,3 +6767,25 @@ button.status-item:hover,
   gap: 6px;
   white-space: nowrap;
 }
+
+/* ---------- Auralis: page tools and extensions ---------- */
+
+.extension-btn {
+  position: relative;
+}
+
+.popover-more {
+  margin-top: 4px;
+  padding-top: 4px;
+  border-top: 1px solid var(--border);
+}
+
+.app-browser .tools + .popover {
+  width: 270px;
+  max-height: calc(100vh - 120px);
+  overflow-y: auto;
+}
+
+.setting-error {
+  color: var(--danger, #f43f5e);
+}

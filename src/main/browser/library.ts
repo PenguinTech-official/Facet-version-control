@@ -117,9 +117,44 @@ export function toggleBookmark(input: { url?: unknown; title?: unknown; favicon?
   return true
 }
 
+/** Adds bookmarks and pages from another browser. What's here already stays as it is (visits count together). */
+export function addImported(
+  marks: { url: string; title: string; at: number }[],
+  pages: { url: string; title: string; visits: number; at: number }[]
+): { bookmarks: number; pages: number } {
+  const now = Date.now()
+  let added = 0
+  for (const m of marks) {
+    if (!isWebUrl(m.url) || bookmarks.has(m.url)) continue
+    bookmarks.set(m.url, { url: m.url, title: cleanTitle(m.title) || m.url, added: m.at > 0 ? Math.min(m.at, now) : now })
+    added++
+  }
+  let fresh = 0
+  for (const p of pages) {
+    if (!isWebUrl(p.url)) continue
+    const have = history.get(p.url)
+    if (!have) fresh++
+    history.set(p.url, {
+      url: p.url,
+      title: have?.title || cleanTitle(p.title),
+      favicon: have?.favicon,
+      // The larger count, not the sum: importing twice changes nothing.
+      visits: Math.max(have?.visits ?? 0, p.visits),
+      lastVisit: Math.max(have?.lastVisit ?? 0, Math.min(p.at, now))
+    })
+  }
+  // The Map is kept from oldest to newest.
+  const sorted = [...history.values()].sort((a, b) => a.lastVisit - b.lastVisit).slice(-MAX_HISTORY)
+  history.clear()
+  for (const h of sorted) history.set(h.url, h)
+  if (added) bookmarksFile.save()
+  if (pages.length) historyFile.save()
+  return { bookmarks: added, pages: fresh }
+}
+
 /** History, newest first; every word of the query must appear in the address or title. */
 export function listHistory(query: unknown, limit = 300): HistoryEntry[] {
-  const words = typeof query === 'string' ? query.toLowerCase().trim().split(/s+/).filter(Boolean).slice(0, 10) : []
+  const words = typeof query === 'string' ? query.toLowerCase().trim().split(/\s+/).filter(Boolean).slice(0, 10) : []
   const max = Math.min(Math.max(1, Number(limit) || 300), 2000)
   const all = [...history.values()] // oldest first
   const out: HistoryEntry[] = []

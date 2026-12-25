@@ -26,7 +26,12 @@ import {
   type Suggestion,
   type Route,
   type SavedSession,
-  type ProxyTest, type TorStatus
+  type ProxyTest,
+  type TorStatus,
+  type ExtensionInfo,
+  type ImportResult,
+  type ImportSource,
+  type PageTool
 } from '@shared/browser'
 
 /** Subscribes to a main-process event; returns an unsubscribe function. */
@@ -303,7 +308,21 @@ const api = {
     onBlockedCount: (cb: (v: { webContentsId: number; count: number }) => void) => on(BROWSER_IPC.blockedCount, cb),
     onPermissionRequest: (cb: (req: PermissionRequest) => void) => on(BROWSER_IPC.permissionRequest, cb),
     answerPermission: (id: number, allowed: boolean): void => ipcRenderer.send(BROWSER_IPC.answerPermission, id, allowed),
-    adblockReady: (): Promise<boolean> => ipcRenderer.invoke(BROWSER_IPC.adblockStatus)
+    adblockReady: (): Promise<boolean> => ipcRenderer.invoke(BROWSER_IPC.adblockStatus),
+    extensions: (): Promise<ExtensionInfo[]> => ipcRenderer.invoke(BROWSER_IPC.extensions),
+    onExtensionsChanged: (cb: () => void) => on(BROWSER_IPC.extensionsChanged, cb),
+    /** '' when it was added (or the user cancelled), otherwise why not. */
+    extensionAdd: (what: 'bitwarden' | 'file' | 'folder'): Promise<string> => ipcRenderer.invoke(BROWSER_IPC.extensionAdd, what),
+    extensionEnable: (key: string, on: boolean): Promise<void> => ipcRenderer.invoke(BROWSER_IPC.extensionEnable, key, on),
+    extensionRemove: (key: string): Promise<void> => ipcRenderer.invoke(BROWSER_IPC.extensionRemove, key),
+    /** Opens an extension's pop-up above its button. */
+    extensionClick: (id: string, at: { x: number; y: number; width: number }): void => ipcRenderer.send(BROWSER_IPC.extensionClick, id, at),
+    onExtensionTab: (cb: (v: { webContentsId: number; action: 'close' }) => void) => on(BROWSER_IPC.extensionTab, cb),
+    activePage: (wcId: number | null): void => ipcRenderer.send(BROWSER_IPC.activePage, wcId),
+    /** '' when it worked, otherwise why not. */
+    pageTool: (wcId: number, tool: PageTool): Promise<string> => ipcRenderer.invoke(BROWSER_IPC.pageTool, wcId, tool),
+    importSources: (): Promise<ImportSource[]> => ipcRenderer.invoke(BROWSER_IPC.importSources),
+    importRun: (id: string): Promise<ImportResult> => ipcRenderer.invoke(BROWSER_IPC.importRun, id)
   }
 }
 
