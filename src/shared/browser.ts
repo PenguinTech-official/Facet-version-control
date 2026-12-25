@@ -209,6 +209,10 @@ export interface ExtensionInfo {
   store?: string
   /** A newer version waits: it wants more access than you agreed to. */
   asks?: boolean
+  /** Its button is on the address bar; otherwise it's in the extensions menu. */
+  pinned: boolean
+  /** It decides how normal tabs connect (a VPN). */
+  proxy?: boolean
   icon: string
   badge: string
 }
@@ -309,10 +313,12 @@ export const BROWSER_IPC = {
   extensionAdd: 'browser:extension-add',
   extensionEnable: 'browser:extension-enable',
   extensionRemove: 'browser:extension-remove',
+  extensionPin: 'browser:extension-pin',
   extensionClick: 'browser:extension-click',
   /** The page this window shows now (null: the home page). */
   activePage: 'browser:active-page',
   pageTool: 'browser:page-tool',
+  pageProblem: 'browser:page-problem',
   /** main -> renderer: a sideways swipe on the touchpad over a page. */
   swipe: 'browser:swipe',
   /** main -> renderer: Ctrl + wheel (dir) or two fingers on the touchpad (pinch: how far) over a page. */
@@ -356,6 +362,67 @@ export function toUrl(input: string, engine: SearchEngineId): string {
     return (local ? 'http://' : 'https://') + text
   }
   return SEARCH_ENGINES[engine].url.replace('%s', encodeURIComponent(text))
+}
+
+/** A site you can search in from the address bar. */
+export interface SiteSearch {
+  host: string
+  name: string
+  /** Its search address, with %s where the words go. */
+  url: string
+  /** Found on a page you visited: goes when you clear the history. */
+  learned?: boolean
+}
+
+export const SITE_SEARCHES: SiteSearch[] = [
+  { host: 'youtube.com', name: 'YouTube', url: 'https://www.youtube.com/results?search_query=%s' },
+  { host: 'wikipedia.org', name: 'Wikipedia', url: 'https://en.wikipedia.org/w/index.php?search=%s' },
+  { host: 'github.com', name: 'GitHub', url: 'https://github.com/search?q=%s' },
+  { host: 'reddit.com', name: 'Reddit', url: 'https://www.reddit.com/search/?q=%s' },
+  { host: 'amazon.com', name: 'Amazon', url: 'https://www.amazon.com/s?k=%s' },
+  { host: 'amazon.in', name: 'Amazon India', url: 'https://www.amazon.in/s?k=%s' },
+  { host: 'flipkart.com', name: 'Flipkart', url: 'https://www.flipkart.com/search?q=%s' },
+  { host: 'ebay.com', name: 'eBay', url: 'https://www.ebay.com/sch/i.html?_nkw=%s' },
+  { host: 'maps.google.com', name: 'Google Maps', url: 'https://www.google.com/maps/search/%s' },
+  { host: 'stackoverflow.com', name: 'Stack Overflow', url: 'https://stackoverflow.com/search?q=%s' },
+  { host: 'imdb.com', name: 'IMDb', url: 'https://www.imdb.com/find/?q=%s' },
+  { host: 'x.com', name: 'X', url: 'https://x.com/search?q=%s' },
+  { host: 'open.spotify.com', name: 'Spotify', url: 'https://open.spotify.com/search/%s' },
+  { host: 'npmjs.com', name: 'npm', url: 'https://www.npmjs.com/search?q=%s' },
+  { host: 'developer.mozilla.org', name: 'MDN', url: 'https://developer.mozilla.org/en-US/search?q=%s' }
+]
+
+/** The site of an address, without www. */
+export function siteHost(url: string): string {
+  try {
+    return new URL(url).hostname.toLowerCase().replace(/^www\./, '')
+  } catch {
+    return ''
+  }
+}
+
+/** A search address that is safe to use, or ''. */
+export const cleanTemplate = (url: string): string => (url.length < 1000 && url.includes('%s') && /^https?:\/\/[^%/?#]+[/?]/i.test(url) && siteHost(url.replace('%s', 'x')) ? url : '')
+
+/** The sites meant by what's typed: "you", "youtube.com" or "@you". Yours come before the built-in ones. */
+export function findSites(typed: string, own: SiteSearch[]): SiteSearch[] {
+  const at = typed.startsWith('@')
+  const t = typed.toLowerCase().replace(/^@/, '').replace(/^https?:\/\//, '').replace(/^www\./, '').replace(/\/$/, '')
+  if (/\s/.test(typed) || (!at && t.length < 2)) return []
+  const all = [...own, ...SITE_SEARCHES.filter((s) => !own.some((o) => o.host === s.host))]
+  return all.filter((s) => s.host.startsWith(t) || s.name.toLowerCase().replace(/\s/g, '').startsWith(t) || s.host.split('.').slice(0, -1).some((p) => p.startsWith(t)))
+}
+
+/** Whether a page is made dark: all websites when it's on, except those you chose to leave as they are. */
+export function darkFor(url: string, s: { forceDark: boolean; darkExcept: string[] }): boolean {
+  return s.forceDark && /^https?:/i.test(url) && !s.darkExcept.includes(siteHost(url))
+}
+
+/** What was found out about a page that didn't open. */
+export interface PageProblem {
+  why?: string
+  /** An address that does work. */
+  better?: string
 }
 
 /** Query parameters that only exist to track people across sites. */

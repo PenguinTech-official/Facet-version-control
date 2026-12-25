@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Check, Download, File, FolderOpen, Globe, Layers, LoaderCircle, MoveRight, Network, Pause, Play, Shield, ShieldOff, Trash2, X } from 'lucide-react'
 import type { Connection } from '@shared/browser'
 import { useStore } from '../../store'
+import { useExtensions } from './useExtensions'
 import { torLabel, useTorStatus } from './useTor'
 import { formatBytes, useDownloads } from './downloadsStore'
 
@@ -118,7 +119,8 @@ export function ConnectionButton() {
   const settings = useStore((s) => s.settings)
   const tor = useTorStatus()
   const proxy = settings.proxyHost && settings.proxyPort ? `${settings.proxyScheme.toUpperCase()} ${settings.proxyHost}:${settings.proxyPort}` : ''
-  const asSettings = settings.proxyMode === 'manual' ? 'your proxy, with its site rules' : settings.proxyMode === 'direct' ? 'no proxy' : "Windows' proxy setting"
+  const vpn = useExtensions().find((x) => x.proxy)
+  const asSettings = vpn ? `through ${vpn.name}` : settings.proxyMode === 'manual' ? 'your proxy, with its site rules' : settings.proxyMode === 'direct' ? 'no proxy' : "Windows' proxy setting"
 
   const detail = (id: Connection): string =>
     id === 'default' ? `Now: ${asSettings}` : id === 'direct' ? 'No proxy for any site' : id === 'proxy' ? proxy || 'Not set up yet: opens Settings' : torLabel(tor)
@@ -143,7 +145,7 @@ export function ConnectionButton() {
 
   const road = ROADS.find((r) => r.id === connection)!
   const Icon = starting ? LoaderCircle : road.icon
-  const short: Record<Connection, string> = { default: '', direct: 'Direct', proxy: 'Proxy', tor: 'Tor' }
+  const short: Record<Connection, string> = { default: vpn ? 'VPN' : '', direct: 'Direct', proxy: 'Proxy', tor: 'Tor' }
   const torDown = connection === 'tor' && tor.state !== 'ready'
   const label = starting || (torDown && tor.state === 'starting') ? `Tor ${tor.progress}%` : torDown ? 'Tor offline' : short[connection]
   return (

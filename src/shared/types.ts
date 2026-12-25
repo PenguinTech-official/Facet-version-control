@@ -1,4 +1,4 @@
-import type { SearchEngineId } from './browser'
+import type { SearchEngineId, SiteSearch } from './browser'
 
 /** Facet is a family of separate apps that share one install. */
 export type AppId = 'browser' | 'player' | 'editor' | 'archiver' | 'images' | 'pdf' | 'music' | 'mail' | 'hub'
@@ -81,6 +81,12 @@ export interface Settings {
   stripTracking: boolean
   /** Two fingers sideways on the touchpad go back and forward. */
   swipeNav: boolean
+  /** Makes websites without a dark look dark. */
+  forceDark: boolean
+  /** Sites (host names, without www) left as they are. */
+  darkExcept: string[]
+  /** Sites you added or visited that can be searched from the address bar. */
+  siteSearches: SiteSearch[]
   gpc: boolean
   secureDns: boolean
   /** Unloads background browser tabs after this many minutes (0 = never). */
@@ -144,6 +150,9 @@ export const DEFAULT_SETTINGS: Settings = {
   adblockAllow: [],
   stripTracking: true,
   swipeNav: true,
+  forceDark: false,
+  darkExcept: [],
+  siteSearches: [],
   gpc: true,
   secureDns: true,
   sleepTabsMin: 15,

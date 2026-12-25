@@ -285,15 +285,15 @@ switch: Settings → Search suggestions.
 ## Auralis: extensions
 
 Settings → Extensions adds **Bitwarden** with one click (from Bitwarden's own releases, checked against their
-fingerprint, updated when Auralis starts) and other Chrome extensions from a .zip, a .crx or an unpacked folder. Their
-buttons sit on the address bar.
+fingerprint, updated when Auralis starts) and other Chrome extensions from a .zip, a .crx or an unpacked folder. The
+puzzle button on the address bar lists them all; the pin beside each one keeps it on the bar.
 
 **From the Chrome Web Store**: open an extension's page there and press **Add to Auralis** in the bar above the page.
 Auralis shows what it asks for, checks its signature, and keeps it up to date. A new version that wants more access waits
 for your yes in Settings.
 
-- Many Chrome extensions work, not all. VPN extensions can't change the connection here: use the VPN's Windows app, which
-  covers Auralis too. Firefox add-ons can't run (a different engine), but most exist for Chrome as well.
+- Many Chrome extensions work, not all. VPN extensions (Proton VPN) decide how your normal tabs connect; the globe on
+  the address bar then says VPN. Private, proxy and Tor windows, and Facet's other apps, don't go through them. Firefox add-ons can't run (a different engine), but most exist for Chrome as well.
 - Only normal tabs have them; private, proxy and Tor windows don't.
 - An extension can read the pages you visit, so add only ones you trust.
 - Bitwarden's shortcuts work in a page: Ctrl Shift Y opens it, Ctrl Shift L fills in a sign-in.
@@ -304,13 +304,20 @@ for your yes in Settings.
 ## Auralis: page tools and import
 
 The **⋯** button on the address bar has Print (Ctrl P), Save as PDF, Reader view (just the article; Esc closes it),
-Picture-in-picture, Screenshot and Translate.
+Picture-in-picture, Screenshot, Translate and Force dark mode.
 
 - **Translate** changes the page's text where it stands, into your Windows language; "Show the original" brings it back.
   Google gets the page's text (not its address), and only once you choose it. It's off for addresses on your own network.
+- **Force dark mode** darkens all websites that have no dark look of their own. The same menu leaves a site as it is.
 - **Screenshot** (Ctrl Shift S) copies what you see of the page, and saves it in Pictures › Auralis.
-- **Touchpad**: two fingers sideways go back and forward (Settings → Touchpad turns it off), two fingers apart zoom. Windows
-  keeps swipes with three and four fingers to itself, but its touchpad settings can make one press Ctrl Shift S.
+- **Touchpad**: two fingers sideways go back and forward (Settings → Touchpad turns it off), two fingers apart zoom.
+
+**Search in a site** without opening it first: type part of its name and press Tab, or type `@youtube cats`. Common sites are
+built in, sites you visit that offer a search are added by themselves (and go when you clear the history), and you can add
+others in Settings → Search in a site. What you type then goes to that site only, not to your search engine.
+
+When a page doesn't open, Auralis says why and what to do. For a failed secure connection it also looks up the name and
+tries again itself, and offers an address that does work if it finds one.
 
 Settings → Import copies bookmarks and history from Chrome or Edge. Nothing changes there, and passwords aren't touched.
 

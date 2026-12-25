@@ -177,9 +177,6 @@ export function Rail({ panel, setPanel }: { panel: RailPanel; setPanel(p: RailPa
           {collapsed ? <PanelLeftOpen size={16} /> : <PanelLeftClose size={16} />}
         </button>
         {!collapsed && <span className="rail-count">{tabs.length === 1 ? '1 tab' : `${tabs.length} tabs`}</span>}
-        <button className="icon-btn" title="New tab (Ctrl+T)" aria-label="New tab" onClick={() => s.openTab()}>
-          <Plus size={16} />
-        </button>
       </div>
 
       <div
@@ -285,6 +282,9 @@ export function Rail({ panel, setPanel }: { panel: RailPanel; setPanel(p: RailPa
           </div>
         )}
         {loose.map(row)}
+        <button className="rail-new-space rail-new-tab" title="New tab (Ctrl+T)" aria-label="New tab" onClick={() => s.openTab()}>
+          <Plus size={collapsed ? 16 : 14} /> {!collapsed && 'New tab'}
+        </button>
 
         {!collapsed && (
           <button className="rail-new-space" onClick={() => setRenaming(s.newGroup(tabs.find((t) => t.id === activeId)?.pinned ? undefined : activeId))}>

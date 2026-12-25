@@ -1,7 +1,7 @@
 {
   "name": "facet",
   "productName": "Facet",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "Facet: Auralis (browser), Veyra (video player), Devora (code editor), Zyvera (archives), Lumora (images), Docura (PDF), Sonora (music) and Elaris (email). Separate apps, one install.",
   "main": "./out/main/index.js",
   "private": true,

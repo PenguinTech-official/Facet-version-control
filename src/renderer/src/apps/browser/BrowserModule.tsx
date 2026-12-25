@@ -13,6 +13,7 @@ interface ModuleProps {
 import { CertWarning, isCertError } from './CertWarning'
 import { IeButton, IeView, usesIe } from './IeMode'
 import { Omnibox } from './Omnibox'
+import { PageProblem } from './PageProblem'
 import { ProxyProblem, TorProblem, isProxyError } from './ProxyProblem'
 import { usePageEvents, useBookmarks } from './pageEvents'
 import { ConnectionButton, DownloadsButton, ShieldButton } from './Popovers'
@@ -72,6 +73,9 @@ export default function BrowserModule({ tabId, active }: ModuleProps) {
     }
   }, [wcId, url, navCount])
   const [crashed, setCrashed] = useState(false)
+  /** The tab began on the home page: Back leads there again, and Forward from there to the page it left. */
+  const [fromHome, setFromHome] = useState(!tab?.url && !tab?.current)
+  const [leftPage, setLeftPage] = useState('')
   useEffect(
     () => window.facet.browser.onProxyRefused((v) => v.webContentsId === wcId && setError({ code: -127, text: 'ERR_PROXY_AUTH_REQUESTED', url: v.url })),
     [wcId]
@@ -140,6 +144,7 @@ export default function BrowserModule({ tabId, active }: ModuleProps) {
       setError(null)
       setCrashed(false)
       setNote(null)
+      setLeftPage('')
       if (inIe.current && usesIe(target, route, ieSites)) return window.facet.browser.ieCommand(tabId, { cmd: 'go', url: target })
       if (view && ready && !usesIe(target, route, ieSites)) view.loadURL(target).catch(() => undefined) // failures arrive as did-fail-load
       else {
@@ -149,6 +154,36 @@ export default function BrowserModule({ tabId, active }: ModuleProps) {
     },
     [view, ready, route, ieSites, tabId]
   )
+
+  const goHome = (): void => {
+    setLeftPage(urlRef.current)
+    setFromHome(true)
+    setSrc('')
+    setUrl('')
+    setReady(false)
+    setWcId(null)
+    setError(null)
+    setCrashed(false)
+    setNote(null)
+    setTranslated(false)
+    setHoverUrl('')
+    setLoading(false)
+    setCertAccepted(false)
+    setFind({ open: false, text: '', active: 0, total: 0 })
+    setNav({ back: false, forward: false })
+    faviconRef.current = undefined
+    setTabMeta(tabId, { current: '', title: isPrivate ? 'Private tab' : 'New tab', favicon: undefined, loading: false, audible: false })
+  }
+  const canBack = nav.back || (fromHome && src !== '')
+  const canForward = nav.forward || (src === '' && leftPage !== '')
+  const goBack = (): void => {
+    if (nav.back) return ie ? ieGo('back') : view?.goBack()
+    if (canBack) goHome()
+  }
+  const goForward = (): void => {
+    if (nav.forward) return ie ? ieGo('forward') : view?.goForward()
+    if (canForward) navigate(leftPage)
+  }
 
   const reload = useCallback(
     (hard = false) => {
@@ -348,17 +383,15 @@ export default function BrowserModule({ tabId, active }: ModuleProps) {
       setDownloadsOpen(true)
       return true
     }
+    if (e.altKey && k === 'arrowleft') return goBack(), true
+    if (e.altKey && k === 'arrowright') return goForward(), true
     if (ie) {
       if ((ctrl && k === 'r') || k === 'f5') return ieGo('reload'), true
-      if (e.altKey && k === 'arrowleft') return nav.back && ieGo('back'), true
-      if (e.altKey && k === 'arrowright') return nav.forward && ieGo('forward'), true
       return false
     }
     if (!view || !ready) return false
     if (ctrl && k === 'f') return openFind(), true
     if ((ctrl && k === 'r') || k === 'f5') return reload(e.shiftKey), true
-    if (e.altKey && k === 'arrowleft') return view.canGoBack() && view.goBack(), true
-    if (e.altKey && k === 'arrowright') return view.canGoForward() && view.goForward(), true
     if (ctrl && k === 'd') return toggleBookmark(), true
     if (ctrl && e.shiftKey && k === 's') return screenshot(), true
     if (ctrl && !e.shiftKey && k === 'p') {
@@ -388,26 +421,29 @@ export default function BrowserModule({ tabId, active }: ModuleProps) {
   // ---------- touchpad ----------
 
   const [swipe, setSwipe] = useState(0)
+  const roads = useRef({ back: canBack, forward: canForward, goBack, goForward })
+  roads.current = { back: canBack, forward: canForward, goBack, goForward }
   /** One swipe, one page: what rolls on after it mustn't move the next page too. */
   const swiped = useRef({ go: 0, last: 0 })
   useEffect(
     () =>
       window.facet.browser.onSwipe((v) => {
-        if (v.webContentsId !== wcId || !view) return
+        if (v.webContentsId !== wcId) return
         const now = Date.now()
         const { go, last } = swiped.current
         swiped.current.last = now
         if (go && (now - last < 250 || now - go < 600)) return
         swiped.current.go = 0
-        const can = v.amount < 0 ? view.canGoBack() : view.canGoForward()
+        const { back, forward, goBack, goForward } = roads.current
+        const can = v.amount < 0 ? back : forward
         if (!v.go || !can) return setSwipe(can && !v.go ? v.amount : 0)
         setSwipe(v.amount)
         swiped.current.go = now
         setTimeout(() => setSwipe(0), 260)
-        if (v.go === 'back') view.goBack()
-        else view.goForward()
+        if (v.go === 'back') goBack()
+        else goForward()
       }),
-    [wcId, view]
+    [wcId]
   )
   const zoomRef = useRef({ step: zoomStep, set: setZoomLevel, zoom })
   zoomRef.current = { step: zoomStep, set: setZoomLevel, zoom }
@@ -503,10 +539,10 @@ export default function BrowserModule({ tabId, active }: ModuleProps) {
       {/* A page doesn't tell when the pointer moves from the bar straight onto it; this sheet over the page does. */}
       {onBar && showPage && !ie && <div className="bar-sheet" />}
       <div className={`browser-toolbar${onBar ? ' open' : ''}`} onMouseEnter={() => setOnBar(true)} onMouseLeave={() => setOnBar(false)}>
-        <button className="tool-btn" disabled={!nav.back} onClick={() => (ie ? ieGo('back') : view?.goBack())} title="Back (Alt+Left)" aria-label="Back">
+        <button className="tool-btn" disabled={!canBack} onClick={goBack} title="Back (Alt+Left)" aria-label="Back">
           <ArrowLeft size={17} />
         </button>
-        <button className="tool-btn" disabled={!nav.forward} onClick={() => (ie ? ieGo('forward') : view?.goForward())} title="Forward (Alt+Right)" aria-label="Forward">
+        <button className="tool-btn" disabled={!canForward} onClick={goForward} title="Forward (Alt+Right)" aria-label="Forward">
           <ArrowRight size={17} />
         </button>
         {loading ? (
@@ -631,7 +667,7 @@ export default function BrowserModule({ tabId, active }: ModuleProps) {
               view?.loadURL(target).catch(() => undefined)
             }}
             onBack={() => {
-              if (view?.canGoBack()) view.goBack()
+              if (canBack) goBack()
               else setError(null)
             }}
           />
@@ -639,12 +675,13 @@ export default function BrowserModule({ tabId, active }: ModuleProps) {
           <TorProblem url={error.url} text={error.text} onRetry={() => reload()} />
         ) : error && !crashed && isProxyError(error.code) ? (
           <ProxyProblem key={navCount} url={error.url} route={route} text={`${error.text} (${error.code})`} onRetry={() => reload()} />
-        ) : (error || crashed) && (
+        ) : error && !crashed ? (
+          <PageProblem key={navCount} wcId={wcId} url={error.url} code={error.code} text={error.text} onRetry={() => reload()} onOpen={navigate} />
+        ) : crashed && (
           <div className="page-error">
             <TriangleAlert size={34} />
-            <h2>{crashed ? 'This page crashed' : "This page couldn't load"}</h2>
-            <p className="setting-hint">{crashed ? 'Something went wrong while showing this page.' : `${error!.text} (${error!.code})`}</p>
-            {error && <p className="page-error-url">{error.url}</p>}
+            <h2>This page crashed</h2>
+            <p className="setting-hint">Something went wrong while showing this page.</p>
             <button className="btn primary" onClick={() => reload()}>
               Try again
             </button>

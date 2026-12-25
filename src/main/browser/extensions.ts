@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, nativeImage, webContents, type Extension, type Session, type WebContents } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, nativeImage, webContents, type Extension, type ProxyConfig, type Session, type WebContents } from 'electron'
 import { execFile } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
@@ -8,6 +8,7 @@ import { promisify } from 'node:util'
 import type { ElectronChromeExtensions } from 'electron-chrome-extensions'
 import { BITWARDEN_STORE_ID, BROWSER_IPC, type ExtensionInfo } from '@shared/browser'
 import { JsonFile } from '../jsonFile'
+import { accessNow, announced, missing, proxyConfig, usesServer, type Access } from './extensionApis'
 import { fetchFromStore } from './webStore'
 
 /**
@@ -28,6 +29,12 @@ interface Saved {
   id?: string
   /** The version that wants more access than you agreed to. */
   asks?: string
+  /** On the address bar. Unset: only Bitwarden is. */
+  pinned?: boolean
+  /** Access you allowed after adding it. */
+  granted?: string[]
+  /** The proxy it set (as chrome.proxy has it). Kept, so a VPN also covers the first page after a restart. */
+  proxy?: unknown
   checked?: number
 }
 
@@ -44,7 +51,7 @@ interface Inside {
   }
   ctx: {
     store: { addWindow(win: BrowserWindow): void; windowToActiveTab: WeakMap<object, WebContents>; tabDetailsCache: Map<number, { active: boolean }>; tabs: Set<WebContents> }
-    router: { sendEvent(id: string, name: string, ...args: unknown[]): void }
+    router: { listeners: Map<string, { extensionId: string }[]>; handle(name: string, run: (ev: { extension: Extension }, ...args: unknown[]) => unknown, opts?: { permission?: string }): void; sendEvent(id: string, name: string, ...args: unknown[]): void }
   }
 }
 
@@ -71,6 +78,124 @@ const waiting: { ui: number; done(wc: WebContents): void }[] = []
 const ownWindows = new Set<BrowserWindow>()
 let popup: { win: BrowserWindow; id: string } | null = null
 let closedAt = { id: '', at: 0 }
+
+// ---------- access and proxies ----------
+
+let networkChanged: () => void = () => undefined
+let asking = false
+const failed = new Set<string>()
+const savedOf = (e: Extension): Saved | undefined => list.find((x) => loaded.get(x.key)?.id === e.id)
+
+/** The proxy an extension set for normal tabs. The last one that asked has it. */
+const withProxy = (): Saved | undefined => list.find((x) => x.enabled && x.proxy !== undefined && !failed.has(x.key))
+export function extensionProxy(): ProxyConfig | null {
+  const x = withProxy()
+  return x ? proxyConfig(x.proxy) : null
+}
+
+function setProxy(x: Saved, value: unknown): void {
+  if (value !== undefined) for (const o of list) if (o !== x) delete o.proxy
+  if (value === undefined) delete x.proxy
+  else x.proxy = value
+  file.save()
+  networkChanged()
+  const e = loaded.get(x.key)
+  if (e && host) host.ctx.router.sendEvent(e.id, 'proxy.settings.onChange', proxyState(e))
+  changed()
+}
+function proxyState(e: Extension): object {
+  const now = withProxy()
+  const mine = now && loaded.get(now.key)?.id === e.id
+  return { value: now?.proxy ?? { mode: 'system' }, levelOfControl: mine ? 'controlled_by_this_extension' : now ? 'controlled_by_other_extensions' : 'controllable_by_this_extension', incognitoSpecific: false }
+}
+
+const signIns = new Map<string, (v: { authCredentials?: { username?: unknown; password?: unknown } }) => void>()
+/** Waits until an extension's background script listens: it may still be starting, right after Auralis did. */
+async function listening(e: Extension, event: string): Promise<void> {
+  const ready = (): boolean => !!host?.ctx.router.listeners.get(event)?.some((l) => l.extensionId === e.id)
+  if (ready()) return
+  await ses.serviceWorkers.startWorkerForScope(e.url).catch(() => undefined)
+  for (let i = 0; i < 100 && !ready(); i++) await new Promise((r) => setTimeout(r, 100))
+}
+
+/** The sign-in for an extension's proxy server, from that extension. null: not its server, or it didn't answer. */
+export function extensionLogin(host_: string, port: number, realm: string, url: string): Promise<{ user: string; pass: string } | null> | null {
+  const x = withProxy()
+  const e = x && loaded.get(x.key)
+  if (!host || !x || !e || !usesServer(x.proxy, host_, port)) return null
+  const requestId = randomUUID()
+  return new Promise((resolve) => {
+    const end = setTimeout(() => signIns.delete(requestId) && resolve(null), 15_000)
+    signIns.set(requestId, (v) => {
+      clearTimeout(end)
+      signIns.delete(requestId)
+      const c = v?.authCredentials
+      resolve(typeof c?.username === 'string' && typeof c.password === 'string' ? { user: c.username, pass: c.password } : null)
+    })
+    void listening(e, 'webRequest.onAuthRequired').then(() => host!.ctx.router.sendEvent(e.id, 'webRequest.onAuthRequired', { requestId, url, method: 'GET', type: 'main_frame', frameId: 0, parentFrameId: -1, tabId: -1, timeStamp: Date.now(), scheme: 'basic', realm, isProxy: true, challenger: { host: host_, port }, statusCode: 407, statusLine: 'HTTP/1.1 407' }))
+  })
+}
+
+/** Asks you for access an extension doesn't have yet. What you agreed to already isn't asked again. */
+async function requestAccess(e: Extension, want: Access): Promise<boolean> {
+  const x = savedOf(e)
+  if (!x) return false
+  const more = missing(accessNow(e, x.granted ?? []), want)
+  if (!more.length) return true
+  if (!announced(e, more)) throw new Error('Permissions request includes undeclared permission')
+  if (asking) return false
+  asking = true
+  try {
+    const win = auralisWindow()
+    const box: Electron.MessageBoxOptions = { type: 'question', title: 'Auralis', message: `${x.name} asks for more access`, detail: more.join('\n'), buttons: ['Allow', 'Not now'], defaultId: 1, cancelId: 1, noLink: true }
+    if ((await (win ? dialog.showMessageBox(win, box) : dialog.showMessageBox(box))).response !== 0) return false
+  } finally {
+    asking = false
+    if (popup && !popup.win.isDestroyed()) popup.win.focus()
+  }
+  x.granted = [...new Set([...(x.granted ?? []), ...more])]
+  file.save()
+  host?.ctx.router.sendEvent(e.id, 'permissions.onAdded', { permissions: want?.permissions ?? [], origins: want?.origins ?? [] })
+  return true
+}
+
+function addApis(h: Host): void {
+  const on = (name: string, run: (e: Extension, ...args: never[]) => unknown, permission?: string): void =>
+    h.ctx.router.handle(name, (ev: { extension: Extension }, ...args: unknown[]) => run(ev.extension, ...(args as never[])), { permission })
+  const access = (e: Extension): Required<Access> => accessNow(e, savedOf(e)?.granted ?? [])
+  on('permissions.contains', (e, want: Access) => missing(access(e), want).length === 0)
+  on('permissions.getAll', (e) => access(e))
+  on('permissions.request', (e, want: Access) => requestAccess(e, want))
+  on('permissions.remove', (e, what: Access) => {
+    const x = savedOf(e)
+    const gone = [...(what?.permissions ?? []), ...(what?.origins ?? [])]
+    if (!x || !gone.every((g) => x.granted?.includes(g))) return false
+    x.granted = x.granted!.filter((g) => !gone.includes(g))
+    file.save()
+    return true
+  })
+  on('proxy.settings.get', (e) => proxyState(e), 'proxy')
+  on(
+    'proxy.settings.set',
+    (e, d: { value?: unknown; scope?: string }) => {
+      const x = savedOf(e)
+      if (!x || (d?.scope && d.scope !== 'regular')) return // private tabs are never an extension's
+      if (!proxyConfig(d?.value)) throw new Error('Invalid proxy settings')
+      setProxy(x, d.value)
+    },
+    'proxy'
+  )
+  on('proxy.settings.clear', (e) => {
+    const x = savedOf(e)
+    if (x?.proxy !== undefined) setProxy(x, undefined)
+  }, 'proxy')
+  on('webRequest.authAnswer', (_e, id: string, v: { authCredentials?: object }) => signIns.get(id)?.(v), 'webRequestAuthProvider')
+  // Auralis sets this itself: with an extension's proxy, calls between browsers can't go around it.
+  const rtc = (): object => ({ value: extensionProxy() ? 'disable_non_proxied_udp' : 'default_public_interface_only', levelOfControl: 'controlled_by_this_extension' })
+  on('privacy.webRTC.get', rtc, 'privacy')
+  on('privacy.webRTC.set', () => undefined, 'privacy')
+  on('privacy.webRTC.clear', () => undefined, 'privacy')
+}
 
 /** Resolves once the installed extensions run, so the first page already has them. */
 export let extensionsReady: Promise<unknown> = Promise.resolve()
@@ -119,6 +244,10 @@ async function start(): Promise<Host> {
   if (host) return host
   // Only now, with the app ready: loading it earlier would register its scheme over Facet's own.
   const { ElectronChromeExtensions } = await import('electron-chrome-extensions')
+  const own = (when: string): void => {
+    for (const type of ['frame', 'service-worker'] as const) ses.registerPreloadScript({ id: `auralis-${when}-${type}`, type, filePath: join(app.getAppPath(), 'out/preload/extension.js') })
+  }
+  own('before')
   const h = new ElectronChromeExtensions({
     session: ses,
     createTab: async (d) => {
@@ -172,12 +301,10 @@ async function start(): Promise<Host> {
     removeWindow: (win) => {
       setTimeout(() => ownWindows.has(win as BrowserWindow) && !win.isDestroyed() && win.close(), 50)
     },
-    requestPermissions: async (ext, p) => {
-      const what = [...(p.permissions ?? []), ...(p.origins ?? [])].join(', ')
-      const r = await dialog.showMessageBox({ type: 'question', title: 'Auralis', message: `${ext.name} asks for more access`, detail: what, buttons: ['Allow', 'Not now'], defaultId: 1, cancelId: 1 })
-      return r.response === 0
-    }
+    requestPermissions: (ext, p) => requestAccess(ext, p as Access)
   }) as unknown as Host
+  own('after')
+  addApis(h)
   h.api.browserAction.observers.add({ isDestroyed: () => false, send: changed })
   // When an extension opens its own pop-up, it goes where ours do.
   h.api.browserAction.activateClick = (d) => {
@@ -187,6 +314,14 @@ async function start(): Promise<Host> {
   host = h
   for (const id of activePage.keys()) addWindow(webContents.fromId(id))
   for (const wc of webContents.getAllWebContents()) if (!wc.isDestroyed() && wc.getType() === 'webview') track(wc)
+  // A VPN looks for another server when its own stops answering.
+  app.on('web-contents-created', (_e, wc) =>
+    wc.on('did-fail-load', (_ev, code, text) => {
+      const x = wc.session === ses ? withProxy() : undefined
+      const e = x && loaded.get(x.key)
+      if (e && (code === -111 || code === -118 || code === -130)) h.ctx.router.sendEvent(e.id, 'proxy.onProxyError', { fatal: true, error: `net::${text}`, details: '' })
+    })
+  )
   return h
 }
 
@@ -230,9 +365,12 @@ async function load(x: Saved): Promise<boolean> {
   try {
     await start()
     loaded.set(x.key, await ses.extensions.loadExtension(join(root(), x.key)))
+    if (failed.delete(x.key) && x.proxy !== undefined) networkChanged()
     return true
   } catch (e) {
     console.error('[extensions]', x.name, e)
+    failed.add(x.key)
+    if (x.proxy !== undefined) networkChanged()
     return false
   }
 }
@@ -364,7 +502,7 @@ function openPopup(parent: BrowserWindow, id: string, at?: Anchor): void {
   )
   setTimeout(show, 700)
   win.on('blur', () => {
-    if (!win.webContents.isDevToolsOpened()) win.close()
+    if (!win.webContents.isDevToolsOpened() && !asking) win.close()
   })
   win.on('closed', () => {
     closedAt = { id, at: Date.now() }
@@ -506,7 +644,7 @@ async function add(what: unknown, owner: BrowserWindow | null): Promise<string> 
         type: 'warning',
         title: 'Auralis',
         message: older ? `The new version of ${name} wants more access. Update it?` : `Add ${name}?`,
-        detail: `${sites ? 'It can read and change everything on every website you visit, passwords included.' : 'It can work on some of the pages you visit.'} Only add extensions you trust. Some need parts of Chrome that Auralis doesn't have (VPN extensions, for example).\n\nIt asks for: ${access.join(', ') || 'nothing special'}`,
+        detail: `${sites ? 'It can read and change everything on every website you visit, passwords included.' : 'It can work on some of the pages you visit.'} ${access.includes('proxy') ? ' It can send your browsing through its own servers.' : ''} Only add extensions you trust. Some need parts of Chrome that Auralis doesn't have.\n\nIt asks for: ${access.join(', ') || 'nothing special'}`,
         buttons: [older ? 'Update' : 'Add', 'Cancel'],
         defaultId: 1,
         cancelId: 1
@@ -627,7 +765,7 @@ function info(ui: number): ExtensionInfo[] {
     const e = loaded.get(x.key)
     const a = e && actions.find((v) => v.id === e.id)
     const text = (page && a?.tabs[page]?.text) || a?.text || ''
-    return { key: x.key, id: e?.id ?? '', name: x.name, version: x.version, enabled: x.enabled, running: !!e, button: !!a, store: x.id, asks: !!x.asks, icon: e ? icon(e.id, page) : '', badge: String(text).slice(0, 4) }
+    return { key: x.key, id: e?.id ?? '', name: x.name, version: x.version, enabled: x.enabled, running: !!e, button: !!a, pinned: x.pinned ?? x.key === 'bitwarden', proxy: withProxy() === x, store: x.id, asks: !!x.asks, icon: e ? icon(e.id, page) : '', badge: String(text).slice(0, 4) }
   })
 }
 
@@ -642,8 +780,9 @@ function watch(ui: WebContents): void {
   })
 }
 
-export function setupExtensions(session: Session, popupOpened: (popup: WebContents, owner: WebContents) => void): void {
+export function setupExtensions(session: Session, popupOpened: (popup: WebContents, owner: WebContents) => void, network: () => void): void {
   ses = session
+  networkChanged = network
   onPopup = popupOpened
   file = new JsonFile('extensions.json', () => list, 100)
   const saved = file.read()
@@ -689,8 +828,18 @@ export function setupExtensions(session: Session, popupOpened: (popup: WebConten
     const x = list.find((v) => v.key === key)
     if (!x) return
     x.enabled = on === true
-    if (!x.enabled) unload(x.key)
+    if (!x.enabled) {
+      unload(x.key)
+      if (x.proxy !== undefined) setProxy(x, undefined)
+    }
     else if (!loaded.has(x.key)) await load(x)
+    file.save()
+    changed()
+  })
+  ipcMain.handle(BROWSER_IPC.extensionPin, (_e, key: unknown, on: unknown) => {
+    const x = list.find((v) => v.key === key)
+    if (!x) return
+    x.pinned = on === true
     file.save()
     changed()
   })
@@ -701,6 +850,7 @@ export function setupExtensions(session: Session, popupOpened: (popup: WebConten
     unload(x.key)
     list = list.filter((v) => v !== x)
     file.save()
+    if (x.proxy !== undefined) networkChanged()
     changed()
     if (id) await ses.clearStorageData({ origin: `chrome-extension://${id}` }).catch(() => undefined)
     for (const end of ['', '.next', '.old']) await rm(join(root(), x.key + end), { recursive: true, force: true }).catch(() => undefined)

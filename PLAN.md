@@ -360,6 +360,20 @@ Each step was shown as a mockup first and built after the user picked an option.
 - **YouTube**: the adblocker's page scripts run before the page's first script (preload/adblock.ts, sendSync), each in its own
   function. YouTube itself holds back a directly opened video for up to 17 s when an ad was due.
 - **Memory**: the filter lists are built in a helper process (buildFilters.ts): 328 -> 163 MB on the home page.
+
+### 0.8.0 (25 Dec 2026)
+
+- **VPN extensions** (preload/extension.ts, extensionApis.ts): our preload runs before and after the library's and adds
+  chrome.proxy, webRequest.onAuthRequired (the sign-in to the VPN's servers) and the WebRTC setting. Chromium also has a
+  `browser` object the library leaves incomplete: it is pointed at `chrome`. Access agreed to when adding is confirmed without
+  a question; pop-ups that close themselves wait for the answer and for the tab they open. Tested with a made-up VPN and
+  Proton VPN's sign-in page; a real Proton account and its servers were not tested.
+- **Pins**: only Bitwarden is on the bar by itself. **Back** from a tab's first page goes to the home page (goHome).
+- **Search in a site** (siteSearch.ts, suggestions.tsx): built-in, learned (OpenSearch, normal tabs, once per site), own.
+- **Force dark mode** (darkMode.ts): Chromium's own, through the page's debugging channel, attached only while it's on.
+- **Page errors** (pageProblem.ts, PageProblem.tsx): the DNS alias and a new handshake explain TLS failures; direct
+  connections only. accounts.adobe.com is really broken at Adobe; account.adobe.com works.
+- Test note: quit with the inspector disconnected, or the app stays open and a killed one loses its last second.
 - **Tab preloads must be one file each**: a shared chunk breaks sandboxed preloads. Built browser code lives in out/main/chunks:
   take paths from app.getAppPath().
 

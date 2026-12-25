@@ -6854,3 +6854,44 @@ button.status-item:hover,
 .setting-error {
   color: var(--danger, #f43f5e);
 }
+
+.extension-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.extension-row .popover-row {
+  flex: 1;
+  min-width: 0;
+}
+
+.extension-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Searching in one site: its name stands before what you type. */
+.site-chip {
+  flex-shrink: 0;
+  padding: 2px 9px;
+  border-radius: 10px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.rail-new-tab {
+  margin-top: 2px;
+}
+
+.rail.collapsed .rail-new-tab {
+  justify-content: center;
+  padding: 0;
+}
+
+.page-error-why.found {
+  color: var(--text);
+}

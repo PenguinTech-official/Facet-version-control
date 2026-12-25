@@ -32,6 +32,7 @@ import {
   type ImportResult,
   type ImportSource,
   type PageTool,
+  type PageProblem,
   type Swipe
 } from '@shared/browser'
 
@@ -316,6 +317,7 @@ const api = {
     extensionAdd: (what: 'bitwarden' | 'file' | 'folder' | `store:${string}`): Promise<string> => ipcRenderer.invoke(BROWSER_IPC.extensionAdd, what),
     extensionEnable: (key: string, on: boolean): Promise<void> => ipcRenderer.invoke(BROWSER_IPC.extensionEnable, key, on),
     extensionRemove: (key: string): Promise<void> => ipcRenderer.invoke(BROWSER_IPC.extensionRemove, key),
+    extensionPin: (key: string, on: boolean): Promise<void> => ipcRenderer.invoke(BROWSER_IPC.extensionPin, key, on),
     /** Opens an extension's pop-up above its button. */
     extensionClick: (id: string, at: { x: number; y: number; width: number }): void => ipcRenderer.send(BROWSER_IPC.extensionClick, id, at),
     onSwipe: (cb: (v: Swipe) => void) => on(BROWSER_IPC.swipe, cb),
@@ -324,6 +326,8 @@ const api = {
     activePage: (wcId: number | null): void => ipcRenderer.send(BROWSER_IPC.activePage, wcId),
     /** '' when it worked, otherwise why not. */
     pageTool: (wcId: number, tool: PageTool): Promise<string> => ipcRenderer.invoke(BROWSER_IPC.pageTool, wcId, tool),
+    /** Looks into why a page didn't open. */
+    pageProblem: (wcId: number, url: string, code: number): Promise<PageProblem> => ipcRenderer.invoke(BROWSER_IPC.pageProblem, wcId, url, code),
     importSources: (): Promise<ImportSource[]> => ipcRenderer.invoke(BROWSER_IPC.importSources),
     importRun: (id: string): Promise<ImportResult> => ipcRenderer.invoke(BROWSER_IPC.importRun, id)
   }

@@ -2,7 +2,7 @@ import { SITE_PATTERN } from './browser/sitePattern'
 import { app } from 'electron'
 import { existsSync, mkdirSync, readFileSync, renameSync, watch, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import { isSearchEngineId } from '@shared/browser'
+import { cleanTemplate, isSearchEngineId, type SiteSearch } from '@shared/browser'
 import { DEFAULT_SETTINGS, isAppId, type Settings, type WindowBounds } from '@shared/types'
 
 /**
@@ -35,11 +35,21 @@ function sanitize(input: unknown, base: Settings): Settings {
   if (v.theme === 'dark' || v.theme === 'light' || v.theme === 'system') out.theme = v.theme
   if (typeof v.accent === 'string' && HEX.test(v.accent)) out.accent = v.accent
   if (isSearchEngineId(v.searchEngine)) out.searchEngine = v.searchEngine
-  for (const key of ['searchSuggestions', 'reduceMotion', 'adblock', 'stripTracking', 'swipeNav', 'gpc', 'secureDns', 'browserRestore', 'browserRailCollapsed', 'privateTor', 'playerResume', 'playerAutoSubtitles', 'editorWordWrap', 'editorMinimap', 'editorAutoSave', 'recentItems', 'hubShortcut', 'hubAtLogin'] as const) {
+  for (const key of ['searchSuggestions', 'reduceMotion', 'adblock', 'stripTracking', 'swipeNav', 'forceDark', 'gpc', 'secureDns', 'browserRestore', 'browserRailCollapsed', 'privateTor', 'playerResume', 'playerAutoSubtitles', 'editorWordWrap', 'editorMinimap', 'editorAutoSave', 'recentItems', 'hubShortcut', 'hubAtLogin'] as const) {
     if (typeof v[key] === 'boolean') out[key] = v[key] as boolean
   }
   if (Array.isArray(v.adblockAllow)) {
     out.adblockAllow = [...new Set(v.adblockAllow.filter((h): h is string => typeof h === 'string' && /^[\w.-]{1,253}$/.test(h)))].slice(0, 5000)
+  }
+  if (Array.isArray(v.darkExcept)) {
+    out.darkExcept = [...new Set(v.darkExcept.filter((h): h is string => typeof h === 'string' && /^[\w.-]{1,253}$/.test(h)))].slice(0, 5000)
+  }
+  if (Array.isArray(v.siteSearches)) {
+    const seen = new Set<string>()
+    out.siteSearches = (v.siteSearches as SiteSearch[])
+      .filter((x) => x && typeof x.host === 'string' && /^[\w.-]{1,253}$/.test(x.host) && typeof x.name === 'string' && typeof x.url === 'string' && cleanTemplate(x.url) && !seen.has(x.host) && !!seen.add(x.host))
+      .map((x) => ({ host: x.host, name: x.name.slice(0, 60), url: x.url, ...(x.learned === true && { learned: true }) }))
+      .slice(0, 300)
   }
   if (Array.isArray(v.ieSites)) {
     out.ieSites = [...new Set(v.ieSites.filter((h): h is string => typeof h === 'string' && /^[\w.-]{1,253}$/.test(h)).map((h) => h.toLowerCase()))].slice(0, 500)

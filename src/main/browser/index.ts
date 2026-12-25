@@ -14,17 +14,20 @@ import {
 } from 'electron'
 import { clearCertExceptions, setupCertificates } from './certs'
 import { BROWSER_IPC, PARTITION, isRoute, type Route, type DownloadAction, type OpenTabRequest, type PermissionRequest, SEARCH_ENGINES, SUGGEST_URLS, maySuggest } from '@shared/browser'
-import { getSettings, onSettingsChange } from '../settings'
+import { getSettings, onSettingsChange, updateSettings } from '../settings'
 import { attachSession, forgetCount, resetCount, setAdblockEnabled, adblockReady } from './adblock'
 import { attachDownloads, downloadAction, listDownloads } from './downloads'
 import { addVisit, clearHistory, listBookmarks, listHistory, loadLibrary, removeHistory, suggest, toggleBookmark, topSites } from './library'
 import { saveSession, takeSession } from './session'
 import { applyProxy, proxyChanged, proxyLine } from './proxy'
 import { answerFor, loginFor, saveLogin, showRoute, throughRelay, tryProxy } from './proxyLogin'
-import { extensionKey, extensionMenu, extensionsReady, isExtensionPage, restartExtensions, setupExtensions } from './extensions'
+import { extensionKey, extensionLogin, extensionMenu, extensionProxy, extensionsReady, isExtensionPage, restartExtensions, setupExtensions } from './extensions'
 import { setupIe } from './ie'
 import { setupImport } from './importData'
+import { applyDark, setupDark } from './darkMode'
+import { pageProblem } from './pageProblem'
 import { setupPageTools } from './pageTools'
+import { learnSiteSearch } from './siteSearch'
 import { setupSignIn } from './signIn'
 import { restartTor, startTor, stopTor, torStatus } from './tor'
 import type { Settings } from '@shared/types'
@@ -153,7 +156,12 @@ function applyNetwork(s: Settings): Promise<void> {
       else stopTor()
       const known = proxyLine(s)
       const line = known && (await throughRelay(known, s))
-      await applyProxy(s.privateTor ? [normal] : [normal, incognito], s, line)
+      const theirs = extensionProxy()
+      if (theirs) {
+        await normal.setProxy(theirs)
+        await normal.closeAllConnections()
+      }
+      await applyProxy([...(theirs ? [] : [normal]), ...(s.privateTor ? [] : [incognito])], s, line)
       await direct.setProxy({ mode: 'direct' })
       // "Through the proxy": the proxy from Settings for every site, whatever its per-site rules say.
       await viaProxy.setProxy(line ? { mode: 'fixed_servers', proxyRules: `${line.startsWith('SOCKS5') ? 'socks5' : line.startsWith('HTTPS') ? 'https' : 'http'}://${line.split(' ')[1]}`, proxyBypassRules: '<local>' } : NOWHERE)
@@ -175,7 +183,7 @@ async function useTor(port: number): Promise<void> {
 
 /** WebRTC never leaks local addresses; through Tor or a proxy it may only use the proxy (no direct UDP). */
 const webRtcPolicy = (wc: WebContents) =>
-  (wc.session === incognito && getSettings().privateTor) || wc.session === viaTor || wc.session === viaProxy ? 'disable_non_proxied_udp' : 'default_public_interface_only'
+  (wc.session === incognito && getSettings().privateTor) || wc.session === viaTor || wc.session === viaProxy || (wc.session === normal && !!extensionProxy()) ? 'disable_non_proxied_udp' : 'default_public_interface_only'
 
 /**
  * Signs in to the proxy from Settings when it asks. Chromium asks again after a wrong password: the second time for
@@ -185,15 +193,17 @@ function setupProxyLogin(): void {
   const asked = new Map<string, number>()
   app.on('login', (event, wc, details, auth, callback) => {
     if (!auth.isProxy || (wc && !isBrowserSession(wc.session))) return
-    const login = answerFor(auth.host, auth.port, getSettings())
-    if (!login) return
+    const ask = !wc || wc.session === normal ? extensionLogin(auth.host, auth.port, auth.realm, details.url) : null
+    const login = ask ? null : answerFor(auth.host, auth.port, getSettings())
+    if (!ask && !login) return
     const key = `${wc?.id} ${details.url}`
     const now = Date.now()
     for (const [k, t] of asked) if (now - t > 5000) asked.delete(k)
     if (asked.has(key)) return
     asked.set(key, now)
     event.preventDefault()
-    callback(login.user, login.pass)
+    if (login) callback(login.user, login.pass)
+    else void ask!.then((v) => (v ? callback(v.user, v.pass) : callback()))
   })
 }
 
@@ -373,6 +383,9 @@ function setupPage(wc: WebContents): void {
     })
   })
 
+  setupDark(wc)
+  if (wc.session === normal) wc.on('dom-ready', () => void learnSiteSearch(wc).catch(() => undefined))
+
   // Ctrl + wheel zooms the page, step by step.
   wc.on('zoom-changed', (_e, dir) => {
     // A tab reports every notch twice, in the same moment.
@@ -384,6 +397,9 @@ function setupPage(wc: WebContents): void {
   const id = wc.id
   wc.once('destroyed', () => forgetCount(id))
 }
+
+/** Site searches found on pages you visited tell where you were: they go with the history. */
+const forgetSites = (): void => void updateSettings({ siteSearches: getSettings().siteSearches.filter((s) => !s.learned) })
 
 export function setupBrowser(): void {
   loadLibrary()
@@ -406,7 +422,7 @@ export function setupBrowser(): void {
     const id = popup.id
     popupHosts.set(id, owner)
     popup.once('destroyed', () => popupHosts.delete(id))
-  })
+  }, () => void applyNetwork(getSettings()))
   ipcMain.on('auralis:swipe', (e, v: { amount: number; go?: 'back' | 'forward' }) => {
     if (!getSettings().swipeNav || !isBrowserSession(e.sender.session) || typeof v?.amount !== 'number') return
     e.sender.hostWebContents?.send(BROWSER_IPC.swipe, { webContentsId: e.sender.id, amount: v.amount, go: v.go })
@@ -416,6 +432,12 @@ export function setupBrowser(): void {
     if (performance.now() - (notchAt.get(e.sender) ?? 0) < 100) return
     e.sender.hostWebContents?.send(BROWSER_IPC.zoomStep, { webContentsId: e.sender.id, pinch: pinch * e.sender.getZoomFactor() }) // a zoomed page counts in bigger pixels
   })
+  ipcMain.handle(BROWSER_IPC.pageProblem, async (e, id: unknown, url: unknown, code: unknown) => {
+    const wc = typeof id === 'number' ? webContents.fromId(id) : undefined
+    if (!wc || wc.hostWebContents !== e.sender || typeof url !== 'string' || typeof code !== 'number') return {}
+    if (wc.session !== normal && wc.session !== direct) return {} // private, proxy and Tor windows: no looking around
+    return pageProblem(wc.session, url, code).catch(() => ({}))
+  })
   setupPageTools((wc) => isBrowserSession(wc.session))
   setupImport(bookmarksChanged)
   void applyNetwork(getSettings())
@@ -424,6 +446,8 @@ export function setupBrowser(): void {
     if (next.secureDns !== prev.secureDns) applySecureDns(next.secureDns)
     if (proxyChanged(next, prev) || next.privateTor !== prev.privateTor) void applyNetwork(next)
     if (next.adblock !== prev.adblock) setAdblockEnabled(next.adblock)
+    if (next.forceDark !== prev.forceDark || next.darkExcept.join() !== prev.darkExcept.join())
+      for (const wc of webContents.getAllWebContents()) if (!wc.isDestroyed() && isBrowserSession(wc.session)) applyDark(wc)
   })
 
   app.on('web-contents-created', (_e, wc) => {
@@ -506,13 +530,17 @@ function registerIpc(): void {
   })
   ipcMain.handle(BROWSER_IPC.clearData, async () => {
     clearHistory()
+    forgetSites()
     await clearCertExceptions()
     await Promise.all([normal, direct, viaProxy].flatMap((x) => [x.clearStorageData(), x.clearCache(), x.clearAuthCache()]))
     await restartExtensions()
   })
   ipcMain.handle(BROWSER_IPC.history, (_e, query: unknown, limit: unknown) => listHistory(query, Number(limit) || 300))
   ipcMain.on(BROWSER_IPC.historyRemove, (_e, url: unknown) => removeHistory(url))
-  ipcMain.handle(BROWSER_IPC.historyClear, () => clearHistory())
+  ipcMain.handle(BROWSER_IPC.historyClear, () => {
+    clearHistory()
+    forgetSites()
+  })
   ipcMain.handle(BROWSER_IPC.sessionTake, async () => {
     // The first page waits for the extensions (they only join pages that open after them), but not for long.
     await Promise.race([extensionsReady, new Promise((r) => setTimeout(r, 3000))])

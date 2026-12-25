@@ -1,6 +1,6 @@
 import type React from 'react'
 import { useEffect, useState } from 'react'
-import { SEARCH_ENGINES, ieHost, parseProxy, type ImportSource, type SearchEngineId } from '@shared/browser'
+import { SEARCH_ENGINES, cleanTemplate, ieHost, parseProxy, siteHost, type ImportSource, type SearchEngineId } from '@shared/browser'
 import { X } from 'lucide-react'
 import { APPS, SUITE_APPS, type Settings } from '@shared/types'
 import type { HubStatus } from '@shared/recent'
@@ -9,12 +9,12 @@ import { Select } from '../components/Select'
 import { UpdateSettings } from '../components/UpdatePrompt'
 import { useStore } from '../store'
 import { proxyText } from '../apps/browser/ProxyProblem'
-import { useExtensions } from '../apps/browser/Tools'
+import { useExtensions } from '../apps/browser/useExtensions'
 import { torLabel, useTorStatus } from '../apps/browser/useTor'
 
 const ACCENTS = ['#7C6BFF', '#22D3EE', '#0EA5E9', '#A855F7', '#10B981', '#F59E0B', '#F43F5E']
 
-function Row({ label, hint, children }: { label: string; hint?: string; children?: React.ReactNode }) {
+function Row({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
   return (
     <div className="setting-row">
       <div className="setting-text">
@@ -267,6 +267,8 @@ function BrowserSettings() {
 
       <Extensions />
 
+      <SiteSearches />
+
       <ImportSettings />
 
       <IeSites />
@@ -278,7 +280,6 @@ function BrowserSettings() {
         <Row label="Swipe back and forward" hint="Two fingers sideways on the touchpad, where the page itself doesn't scroll that way. Two fingers apart zoom in.">
           <Toggle label="Swipe back and forward" value={settings.swipeNav} onChange={set('swipeNav')} />
         </Row>
-        <Row label="Screenshot with a four-finger swipe" hint="Windows keeps swipes with three and four fingers to itself, but it can press keys for you: in Windows Settings, Devices, Touchpad, Advanced gesture configuration, choose Custom shortcut and press Ctrl Shift S. Not every touchpad has this." />
       </section>
 
       <section>
@@ -348,7 +349,7 @@ function Extensions() {
     <section id="settings-extensions">
       <h2>Extensions</h2>
       {list.map((x) => (
-        <Row key={x.key} label={x.name} hint={`Version ${x.version}${x.enabled && !x.running ? '. It could not start.' : x.asks ? '. A newer version wants more access.' : x.key === 'bitwarden' || x.store ? '. Updates itself when Auralis starts.' : ''}`}>
+        <Row key={x.key} label={x.name} hint={`Version ${x.version}${x.enabled && !x.running ? '. It could not start.' : x.asks ? '. A newer version wants more access.' : x.key === 'bitwarden' || x.store ? '. Updates itself when Auralis starts.' : ''}${x.proxy ? ' Your normal tabs connect through it now.' : ''}`}>
           {removing === x.key ? (
             <span className="btn-row">
               <button className="btn" onClick={() => setRemoving('')}>
@@ -391,7 +392,7 @@ function Extensions() {
           Open the store
         </button>
       </Row>
-      <Row label="From your PC" hint="A .zip or .crx file, or an unpacked folder. Many extensions work, not all: VPN extensions can't change the connection here. Firefox add-ons don't work. Not used in private, proxy or Tor windows.">
+      <Row label="From your PC" hint="A .zip or .crx file, or an unpacked folder. Many extensions work, not all. VPN extensions only change how normal tabs connect. Firefox add-ons don't work. Not used in private, proxy or Tor windows.">
         <span className="btn-row">
           <button className="btn" disabled={busy !== ''} onClick={() => void add('file')}>
             File…
@@ -448,6 +449,62 @@ const SITE = /^(\*\.)?[a-z0-9-]+(\.[a-z0-9-]+)*$|^\*$/i
 
 /** Auralis' proxy: Windows' setting, none, or a manual HTTP / HTTPS / SOCKS5 proxy with per-site rules. */
 /** Sites that open in Internet Explorer mode; public addresses can only be added here. */
+/** Sites you can search in from the address bar, besides the well-known ones Auralis has. */
+function SiteSearches() {
+  const sites = useStore((s) => s.settings.siteSearches)
+  const update = useStore((s) => s.updateSettings)
+  const [text, setText] = useState('')
+  const [error, setError] = useState('')
+  const add = (): void => {
+    const t = text.trim()
+    const url = cleanTemplate(/^https?:\/\//i.test(t) ? t : `https://${t}`)
+    if (!url) return setError('Search for something on the site, copy the address of the results, and put %s where your words were.')
+    const host = siteHost(url.replace('%s', 'x'))
+    update({ siteSearches: [{ host, name: host, url }, ...sites.filter((s) => s.host !== host)] })
+    setText('')
+    setError('')
+  }
+  return (
+    <section>
+      <h2>Search in a site</h2>
+      <Row
+        label="Add a site"
+        hint="In the address bar, type part of a site's name and press Tab, or type @ and its name. YouTube, Wikipedia, GitHub, Amazon and others are built in, and sites you visit that offer it are added by themselves."
+      >
+        <div className="proxy-server">
+          <input
+            className="text-input"
+            value={text}
+            placeholder="example.com/search?q=%s"
+            aria-label="Search address of a site, with %s for the words"
+            spellCheck={false}
+            onChange={(e) => (setText(e.target.value), setError(''))}
+            onKeyDown={(e) => e.key === 'Enter' && add()}
+          />
+          <button className="btn" onClick={add}>
+            Add
+          </button>
+        </div>
+      </Row>
+      {error && <p className="setting-hint warn" role="alert">{error}</p>}
+      {sites.length > 0 && (
+        <Row label="Your sites">
+          <div className="chip-list">
+            {sites.map((s) => (
+              <span key={s.host} className="chip" title={s.url}>
+                {s.name}
+                <button aria-label={`Remove ${s.name}`} onClick={() => update({ siteSearches: sites.filter((x) => x.host !== s.host) })}>
+                  ×
+                </button>
+              </span>
+            ))}
+          </div>
+        </Row>
+      )}
+    </section>
+  )
+}
+
 function IeSites() {
   const sites = useStore((s) => s.settings.ieSites)
   const update = useStore((s) => s.updateSettings)

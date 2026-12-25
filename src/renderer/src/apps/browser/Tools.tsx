@@ -1,24 +1,9 @@
-import { useEffect, useState } from 'react'
-import { BookOpen, Camera, FileDown, Import, Languages, MoreHorizontal, PictureInPicture2, Printer, Puzzle } from 'lucide-react'
-import { BITWARDEN_STORE_ID, canTranslate, type ExtensionInfo, type PageTool } from '@shared/browser'
+import { useEffect, useRef, useState } from 'react'
+import { BookOpen, Camera, FileDown, Import, Languages, Moon, MoreHorizontal, PictureInPicture2, Pin, PinOff, Printer, Puzzle, Sun } from 'lucide-react'
+import { BITWARDEN_STORE_ID, canTranslate, darkFor, siteHost, type ExtensionInfo, type PageTool } from '@shared/browser'
 import { useStore } from '../../store'
 import { PopoverButton } from './Popovers'
-
-/** The installed extensions, kept up to date. */
-export function useExtensions(): ExtensionInfo[] {
-  const [list, setList] = useState<ExtensionInfo[]>([])
-  useEffect(() => {
-    let live = true
-    const read = (): void => void window.facet.browser.extensions().then((v) => live && setList(v))
-    read()
-    const off = window.facet.browser.onExtensionsChanged(read)
-    return () => {
-      live = false
-      off()
-    }
-  }, [])
-  return list
-}
+import { useExtensions } from './useExtensions'
 
 /** On an extension's page in the Chrome Web Store: adds it to Auralis. */
 export function StoreBar({ id }: { id: string }) {
@@ -56,9 +41,10 @@ export function StoreBar({ id }: { id: string }) {
 /** One button for each running extension that has one (Bitwarden's shows how many sign-ins fit the page). */
 export function ExtensionButtons() {
   const list = useExtensions().filter((x) => x.running && x.button)
+  if (!list.length) return null
   return (
     <>
-      {list.map((x) => (
+      {list.filter((x) => x.pinned).map((x) => (
         <button
           key={x.key}
           className="tool-btn extension-btn"
@@ -73,7 +59,53 @@ export function ExtensionButtons() {
           {x.badge && <span className="tool-badge">{x.badge}</span>}
         </button>
       ))}
+      <ExtensionsMenu list={list} />
     </>
+  )
+}
+
+/** All extensions with a button: opens them, and chooses which stay on the address bar. */
+function ExtensionsMenu({ list }: { list: ExtensionInfo[] }) {
+  const [open, setOpen] = useState(false)
+  const ref = useRef<HTMLDivElement>(null)
+  return (
+    <PopoverButton open={open} setOpen={setOpen} label="Extensions" className="extensions" icon={<Puzzle size={16} />}>
+      <div className="popover-head">
+        <div className="popover-title">Extensions</div>
+        <div className="setting-hint">Pinned ones stay on the address bar.</div>
+      </div>
+      <div ref={ref}>
+        {list.map((x) => (
+          <div key={x.key} className="extension-row">
+            <button
+              className="popover-row"
+              onClick={() => {
+                const r = ref.current?.closest('.popover-anchor')?.querySelector('button')?.getBoundingClientRect()
+                setOpen(false)
+                if (r) window.facet.browser.extensionClick(x.id, { x: r.left, y: r.top, width: r.width })
+              }}
+            >
+              {x.icon ? <img src={x.icon} alt="" width={16} height={16} /> : <Puzzle size={15} />}
+              <span className="extension-name">{x.name}</span>
+            </button>
+            <button
+              className={`icon-btn small${x.pinned ? ' pressed' : ''}`}
+              title={x.pinned ? 'Take off the address bar' : 'Keep on the address bar'}
+              aria-label={`${x.pinned ? 'Unpin' : 'Pin'} ${x.name}`}
+              aria-pressed={x.pinned}
+              onClick={() => void window.facet.browser.extensionPin(x.key, !x.pinned)}
+            >
+              {x.pinned ? <PinOff size={14} /> : <Pin size={14} />}
+            </button>
+          </div>
+        ))}
+      </div>
+      <div className="popover-more">
+        <button className="popover-row" onClick={() => (setOpen(false), openSettingsAt('settings-extensions'))}>
+          <span>Manage extensions</span>
+        </button>
+      </div>
+    </PopoverButton>
   )
 }
 
@@ -103,6 +135,10 @@ export function ToolsButton({
 }) {
   const [open, setOpen] = useState(false)
   const web = wcId !== null && /^(https?|file):/.test(url)
+  const settings = useStore((s) => s.settings)
+  const update = useStore((s) => s.updateSettings)
+  const host = /^https?:/.test(url) ? siteHost(url) : ''
+  const dark = darkFor(url, settings)
 
   const tool = (t: PageTool): void => {
     setOpen(false)
@@ -135,6 +171,10 @@ export function ToolsButton({
         web && canTranslate(url),
         translated ? undefined : "Google gets this page's text"
       )}
+      {row(settings.forceDark ? Sun : Moon, settings.forceDark ? 'Stop forcing dark mode' : 'Force dark mode', () => (setOpen(false), update({ forceDark: !settings.forceDark })), true, settings.forceDark ? 'On for all websites' : 'For all websites')}
+      {settings.forceDark &&
+        host &&
+        row(dark ? Sun : Moon, dark ? `Leave ${host} as it is` : `Make ${host} dark too`, () => (setOpen(false), update({ darkExcept: dark ? [...settings.darkExcept, host] : settings.darkExcept.filter((h) => h !== host) })), true)}
       {!isPrivate && (
         <div className="popover-more">
           {row(Puzzle, 'Extensions', () => (setOpen(false), openSettingsAt('settings-extensions')), true)}

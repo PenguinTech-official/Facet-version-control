@@ -1,6 +1,6 @@
 import { forwardRef, useEffect, useState } from 'react'
 import { Lock, Search, Star, TriangleAlert, VenetianMask } from 'lucide-react'
-import { SEARCH_ENGINES, toUrl, type Route, type SearchEngineId } from '@shared/browser'
+import { SEARCH_ENGINES, type Route, type SearchEngineId } from '@shared/browser'
 import { useStore } from '../../store'
 import { SuggestionList, pretty, useSuggestions } from './suggestions'
 import { TorBadge } from './TorBadge'
@@ -26,15 +26,14 @@ export const Omnibox = forwardRef<HTMLInputElement, Props>(function Omnibox(prop
   const { url, isPrivate, engine, bookmarked, canBookmark, zoom, onNavigate, onToggleBookmark, onResetZoom } = props
   const [text, setText] = useState('')
   const [focused, setFocused] = useState(false)
-  const { rows, sel, setSel, ask, forget, move } = useSuggestions(engine, props.route)
+  const { rows, sel, setSel, ask, forget, move, resolve, site } = useSuggestions(engine, props.route)
 
   useEffect(() => {
     if (!focused) setText(pretty(url))
   }, [url, focused])
 
   const change = (value: string): void => {
-    setText(value)
-    ask(value)
+    setText(ask(value))
   }
 
   const go = (target: string): void => {
@@ -45,8 +44,8 @@ export const Omnibox = forwardRef<HTMLInputElement, Props>(function Omnibox(prop
   }
 
   const onKeyDown = (e: React.KeyboardEvent<HTMLInputElement>): void => {
-    if (move(e.key)) return e.preventDefault()
-    if (e.key === 'Enter') go(rows[sel]?.url ?? toUrl(text, engine))
+    if (!(e.key === 'Tab' && e.shiftKey) && move(e.key, text, setText)) return e.preventDefault()
+    if (e.key === 'Enter') go(resolve(text, rows[sel], setText))
     else if (e.key === 'Escape') {
       setText(url)
       e.currentTarget.blur()
@@ -65,18 +64,21 @@ export const Omnibox = forwardRef<HTMLInputElement, Props>(function Omnibox(prop
         <StateIcon size={14} />
       </span>
       {isPrivate && torOn && <TorBadge />}
+      {site && <span className="site-chip">{site.name}</span>}
       <input
         ref={ref}
         value={text}
         spellCheck={false}
-        placeholder={`Search ${SEARCH_ENGINES[engine].name} or type an address`}
+        placeholder={site ? `Search in ${site.name}` : `Search ${SEARCH_ENGINES[engine].name} or type an address`}
         aria-label="Address and search bar"
         onChange={(e) => change(e.target.value)}
         onKeyDown={onKeyDown}
         onFocus={(e) => {
           setFocused(true)
           setText(url)
-          requestAnimationFrame(() => e.target.select())
+          // A frame later the address is in the box. On a slow PC you may have typed by then: that must stay.
+          const box = e.target
+          requestAnimationFrame(() => box.value === url && box.select())
         }}
         onBlur={() => {
           setFocused(false)
@@ -99,7 +101,7 @@ export const Omnibox = forwardRef<HTMLInputElement, Props>(function Omnibox(prop
         </button>
       )}
 
-      {focused && <SuggestionList id="omnibox-list" rows={rows} sel={sel} onSelect={setSel} onPick={go} />}
+      {focused && <SuggestionList id="omnibox-list" rows={rows} sel={sel} onSelect={setSel} onPick={(r) => go(resolve(text, r, setText))} />}
     </div>
   )
 })
