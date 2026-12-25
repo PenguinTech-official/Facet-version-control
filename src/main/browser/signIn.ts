@@ -86,21 +86,42 @@ export function signInFor(address: string): Omit<SignIn, 'until' | 'url'> | null
   return { user: s.user, pass: s.pass, name: s.name }
 }
 
-/** Runs in the page: fills the visible password box and the text box before it. "yes" when it did. */
+/**
+ * Runs in the page: fills the visible password box and the text box before it. "yes" when it did.
+ * Some devices (CP Plus) use a plain text box that shows dots, empty it when it gets the focus and only take what
+ * was typed when it loses it. So: focus first, then the text, then leave the box, each step exactly once.
+ */
 const fillScript = (host: string, user: string, pass: string): string => `(() => {
   if (location.hostname !== ${JSON.stringify(host)}) return 'no'
   const shown = (e) => e.offsetWidth > 0 && e.offsetHeight > 0 && !e.disabled && !e.readOnly
   const boxes = [...document.querySelectorAll('input')].filter(shown)
-  const at = boxes.findIndex((e) => e.type === 'password')
+  const dots = (e) => !['', 'none'].includes(getComputedStyle(e).webkitTextSecurity || '')
+  const at = boxes.findIndex((e) => e.type === 'password' || (e.type === 'text' && dots(e)))
   if (at < 0) return 'no'
+  // Not "new Event": some device pages put something of their own under that name.
+  const send = (e, how, bubbles) => {
+    const ev = document.createEvent('Event')
+    ev.initEvent(how, bubbles, false)
+    e.dispatchEvent(ev)
+  }
+  // The browser itself sends focus and blur only while the window is in front.
+  const move = (e, how) => {
+    let sent = false
+    const seen = () => { sent = true }
+    e.addEventListener(how, seen, { once: true })
+    e[how]()
+    if (!sent) send(e, how, false)
+  }
   const set = (e, v) => {
+    if (document.activeElement === e) e.blur()
+    move(e, 'focus')
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(e, v)
-    for (const t of ['input', 'change']) e.dispatchEvent(new Event(t, { bubbles: true }))
+    for (const t of ['input', 'change']) send(e, t, true)
+    move(e, 'blur')
   }
   const name = boxes.slice(0, at).reverse().find((e) => ['text', 'email', 'tel', ''].includes(e.type))
   if (name && ${JSON.stringify(user)}) set(name, ${JSON.stringify(user)})
   set(boxes[at], ${JSON.stringify(pass)})
-  boxes[at].focus()
   return 'yes'
 })()`
 

@@ -331,6 +331,13 @@ Each step was shown as a mockup first and built after the user picked an option.
   Not handled: sites' own sign-in boxes (HTTP Basic, as some routers and recorders use).
 - **Auralis tabs**: 4 px apart, outlines drawn inside; rounded rectangles, 40 px rounded squares when the rail is folded.
 
+### 0.5.1 (25 Dec 2026)
+- **Netrix sign-in on CP Plus cameras**: the password box stayed empty, for two reasons. It is a text box masked with CSS
+  (-webkit-text-security), which empties itself on focus and takes the text on blur; and the page replaces window.Event,
+  so `new Event()` threw and the fill started over. fillScript now finds such boxes, does focus → text → blur once each
+  and uses document.createEvent. Tested on the real camera's page with a made-up password (nothing was sent to log in),
+  and on an ordinary login page.
+
 ### 0.5.0 (25 Dec 2026)
 - **Search suggestions** (user's pick: normal tabs only): searchSuggest() in main/browser/index.ts, over the tab's own
   session without cookies; maySuggest() in shared/browser.ts decides what may be sent.
