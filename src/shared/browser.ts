@@ -109,6 +109,38 @@ export interface OpenTabRequest {
   background: boolean
 }
 
+export interface ProxyTest {
+  state: 'direct' | 'ok' | 'unreachable' | 'needsLogin' | 'badLogin' | 'wrongType' | 'refused' | 'blocked'
+  /** The proxy, e.g. "SOCKS5 127.0.0.1:1080". */
+  server: string
+  ms?: number
+}
+
+/**
+ * A proxy as people paste it: host, host:port, scheme://host:port, scheme://user:password@host:port or
+ * host:port:user:password. null when it isn't one.
+ */
+export function parseProxy(text: string): { scheme?: 'http' | 'https' | 'socks5'; host: string; port?: number; user?: string; pass?: string } | null {
+  // host:port:user:password, as proxy sellers list them (the password may contain "@").
+  const list = /^([a-z0-9.-]{1,253}):(\d{1,5}):([^:\s]+):(\S+)$/i.exec(text.trim())
+  if (list && !/@[^@:]+:\d+$/.test(text.trim()) && Number(list[2]) >= 1 && Number(list[2]) <= 65535)
+    return { host: list[1], port: Number(list[2]), user: list[3], pass: list[4] }
+  const m = /^(?:([a-z0-9]+):\/\/)?(?:([^:@\s/]+):([^@\s]*)@)?(\[[0-9a-f:]{2,45}\]|[a-z0-9.-]{1,253})(?::(\d{1,5}))?\/?$/i.exec(text.trim())
+  if (!m) return null
+  const kind = m[1]?.toLowerCase()
+  const scheme = !kind ? undefined : kind === 'http' || kind === 'https' ? kind : kind === 'socks5' || kind === 'socks5h' || kind === 'socks' ? 'socks5' : null
+  const port = m[5] ? Number(m[5]) : undefined
+  if (scheme === null || (port !== undefined && (port < 1 || port > 65535))) return null
+  const plain = (v: string): string => {
+    try {
+      return decodeURIComponent(v)
+    } catch {
+      return v
+    }
+  }
+  return { scheme, host: m[4], port, user: m[2] && plain(m[2]), pass: m[2] && plain(m[3]) }
+}
+
 export const BROWSER_IPC = {
   // renderer -> main
   addVisit: 'browser:add-visit',
@@ -120,6 +152,12 @@ export const BROWSER_IPC = {
   clearData: 'browser:clear-data',
   certProblem: 'browser:cert-problem',
   certAccept: 'browser:cert-accept',
+  /** Tries the proxy for an address and says what's wrong. */
+  proxyTest: 'browser:proxy-test',
+  proxyLogin: 'browser:proxy-login',
+  /** main -> renderer: the proxy answered this page's request with "sign in first" (407). */
+  proxyRefused: 'browser:proxy-refused',
+  setProxyLogin: 'browser:set-proxy-login',
   certAccepted: 'browser:cert-accepted',
   downloads: 'browser:downloads',
   downloadAction: 'browser:download-action',

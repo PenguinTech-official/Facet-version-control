@@ -6,6 +6,7 @@ import {
   FilePlus,
   Files,
   FolderOpen,
+  GitBranch,
   Keyboard,
   PanelLeft,
   Save,
@@ -46,7 +47,10 @@ import {
   setNotifier
 } from './documents'
 import { useEditor, type EditorTab } from './editorStore'
+import { DiffView } from './DiffView'
 import { FileTree, refreshTree, resetTree } from './FileTree'
+import { GitPanel } from './GitPanel'
+import { pull, refreshGit, refreshGitSoon, useGit } from './gitStore'
 import { MarkdownPreview } from './MarkdownPreview'
 import { applyTheme, monaco } from './monaco'
 import { QuickOpen, invalidateFileList } from './QuickOpen'
@@ -73,6 +77,9 @@ export default function EditorApp() {
   const launchFiles = useStore((s) => s.launch.files)
   const { root, tabs, activeId, side, sideWidth, preview } = useEditor()
   const active = tabs.find((t) => t.id === activeId) ?? null
+
+  const gitStatus = useGit((s) => s.status)
+  const repo = gitStatus?.state === 'repo' ? gitStatus : null
 
   const host = useRef<HTMLDivElement>(null)
   const editor = useRef<monaco.editor.IStandaloneCodeEditor | null>(null)
@@ -101,6 +108,7 @@ export default function EditorApp() {
       return
     }
     s.setRoot(dir)
+    void refreshGit()
     resetTree()
     invalidateFileList()
     window.facet.editor.watch(dir)
@@ -138,9 +146,20 @@ export default function EditorApp() {
         refreshTree(paths)
         invalidateFileList()
         onDiskChanges(paths)
+        refreshGitSoon()
       }),
     []
   )
+
+  // Commits made in the terminal or another program, and changes made while Devora was in the background.
+  useEffect(() => {
+    const off = window.facet.git.onChanged(refreshGitSoon)
+    window.addEventListener('focus', refreshGitSoon)
+    return () => {
+      off()
+      window.removeEventListener('focus', refreshGitSoon)
+    }
+  }, [])
 
   // ---------- Monaco ----------
 
@@ -296,6 +315,7 @@ export default function EditorApp() {
     else if (ctrl && !e.shiftKey && (k === 'p' || k === 'e')) s.setQuickOpen(true)
     else if (ctrl && e.shiftKey && k === 'f') showSearch()
     else if (ctrl && e.shiftKey && k === 'e') s.setSide('files')
+    else if (ctrl && e.shiftKey && k === 'g') s.setSide('git')
     else if (ctrl && !e.shiftKey && k === 'b') s.setSide(s.side ? null : 'files')
     else if (ctrl && backquote && e.shiftKey) openTerminal()
     else if (ctrl && backquote) s.setPanel(!s.panelOpen)
@@ -333,6 +353,7 @@ export default function EditorApp() {
       { id: 'close-all', label: 'Close all editors', group: 'File', icon: X, run: () => closeAll() },
       { id: 'search', label: 'Search in files', group: 'View', icon: Search, shortcut: 'Ctrl Shift F', run: showSearch },
       { id: 'explorer', label: 'Show file explorer', group: 'View', icon: Files, shortcut: 'Ctrl Shift E', run: () => useEditor.getState().setSide('files') },
+      { id: 'git', label: 'Show Git changes', group: 'View', icon: GitBranch, shortcut: 'Ctrl Shift G', run: () => useEditor.getState().setSide('git') },
       { id: 'sidebar', label: 'Toggle side bar', group: 'View', icon: PanelLeft, shortcut: 'Ctrl B', run: () => useEditor.getState().setSide(useEditor.getState().side ? null : 'files') },
       { id: 'terminal', label: 'Toggle terminal', group: 'View', icon: SquareTerminal, shortcut: 'Ctrl `', run: () => useEditor.getState().setPanel(!useEditor.getState().panelOpen) },
       { id: 'new-terminal', label: 'New terminal', group: 'View', icon: SquareTerminal, shortcut: 'Ctrl Shift `', run: () => openTerminal() },
@@ -377,6 +398,10 @@ export default function EditorApp() {
             <button className={`activity-btn${side === 'search' ? ' on' : ''}`} onClick={() => (side === 'search' ? useEditor.getState().setSide(null) : showSearch())} title="Search (Ctrl+Shift+F)" aria-label="Search">
               <Search size={20} />
             </button>
+            <button className={`activity-btn${side === 'git' ? ' on' : ''}`} onClick={() => useEditor.getState().toggleSide('git')} title="Git (Ctrl+Shift+G)" aria-label="Git">
+              <GitBranch size={20} />
+              {!!repo?.total && <span className="activity-badge">{repo.total > 99 ? '99+' : repo.total}</span>}
+            </button>
             <button className="activity-btn" onClick={() => useEditor.getState().setPanel(!useEditor.getState().panelOpen)} title="Terminal (Ctrl+`)" aria-label="Terminal">
               <SquareTerminal size={20} />
             </button>
@@ -388,8 +413,8 @@ export default function EditorApp() {
 
           {side && (
             <aside className="side" style={{ width: sideWidth }}>
-              <div className="side-title">{side === 'files' ? 'Explorer' : 'Search'}</div>
-              {side === 'files' ? (
+              <div className="side-title">{side === 'files' ? 'Explorer' : side === 'git' ? 'Git' : 'Search'}</div>
+              {side === 'files' || (side === 'git' && !root) ? (
                 root ? (
                   <FileTree onTerminal={openTerminal} notify={notify} />
                 ) : (
@@ -400,6 +425,8 @@ export default function EditorApp() {
                     </button>
                   </div>
                 )
+              ) : side === 'git' ? (
+                <GitPanel />
               ) : (
                 <SearchPanel focusKey={searchFocus} />
               )}
@@ -424,7 +451,8 @@ export default function EditorApp() {
             {tabs.length > 0 && <TabBar tabs={tabs} activeId={activeId} isMarkdown={isMarkdown} preview={preview} onPreview={togglePreview} />}
             {active?.conflict && <ConflictBar tab={active} />}
             <div className="editor-body">
-              <div className="monaco-host" ref={host} style={{ display: active ? 'block' : 'none' }} />
+              <div className="monaco-host" ref={host} style={{ display: active && !active.diff ? 'block' : 'none' }} />
+              {active?.diff && <DiffView key={active.id} tab={active} />}
               {!active && <Welcome recents={recents} onFolder={pickFolder} onFile={pickFiles} openFolder={openFolder} />}
               {active && isMarkdown && preview && <MarkdownPreview tabId={active.id} path={active.path} />}
             </div>
@@ -434,7 +462,22 @@ export default function EditorApp() {
 
         <footer className="status-bar">
           {root && <span className="status-item">{baseName(root)}</span>}
-          {active && (
+          {repo && (
+            <button className="status-item" onClick={() => useEditor.getState().setSide('git')} title="Git: show changes and branches">
+              <GitBranch size={12} /> {repo.branch || repo.commit.slice(0, 7)}
+            </button>
+          )}
+          {repo && (repo.behind > 0 || repo.ahead > 0) && (
+            <button
+              className="status-item"
+              onClick={() => (repo.behind ? (useEditor.getState().setSide('git'), void pull()) : useEditor.getState().setSide('git'))}
+              title={repo.behind ? `Pull ${repo.behind} from the server` : `${repo.ahead} to push`}
+            >
+              {repo.behind > 0 && `↓${repo.behind} `}
+              {repo.ahead > 0 && `↑${repo.ahead}`}
+            </button>
+          )}
+          {active && !active.diff && (
             <>
               <button className="status-item" onClick={() => run('editor.action.marker.next')} title="Problems">
                 <XCircle size={12} /> {markers.errors} <AlertTriangle size={12} /> {markers.warnings}
@@ -473,7 +516,7 @@ export default function EditorApp() {
               />
             </>
           )}
-          {!active && notice && <span className={`status-item notice${notice.error ? ' error' : ''}`}>{notice.text}</span>}
+          {(!active || active.diff) && notice && <span className={`status-item notice${notice.error ? ' error' : ''}`}>{notice.text}</span>}
         </footer>
       </main>
       <QuickOpen />
@@ -494,7 +537,7 @@ function TabBar({ tabs, activeId, isMarkdown, preview, onPreview }: { tabs: Edit
           role="tab"
           aria-selected={t.id === activeId}
           className={`editor-tab${t.id === activeId ? ' active' : ''}${t.dirty ? ' dirty' : ''}${t.conflict === 'deleted' ? ' deleted' : ''}`}
-          title={t.path ?? t.name}
+          title={t.diff?.abs ?? t.path ?? t.name}
           draggable
           onMouseDown={(e) => e.button === 0 && useEditor.getState().activate(t.id)}
           onAuxClick={(e) => e.button === 1 && closeTab(t.id)}

@@ -318,7 +318,20 @@ Each step was shown as a mockup first and built after the user picked an option.
 
 ## 4. Next phases
 
-### Phase 5: more file types and Git (in progress)
+### 0.4.0 (25 Dec 2026)
+- **Git in Devora** (option A: side panel): main/git.ts runs the user's git.exe (from PATH, never the project folder);
+  status --porcelain=v2, paths through --pathspec-from-file, diffs from cat-file (no textconv). programsIn() looks for
+  local config and hooks that run programs: such a repo is "untrusted" until the user agrees (git-trusted.json). .git is
+  watched for commits made elsewhere. Pull is --ff-only; "Combine them" is pull --no-rebase. Never forces a push.
+  gitStore.ts keeps "busy" until the panel shows the result. Later: blame, history, helping to solve conflicts.
+- **Auralis proxy**: sign-in was missing. proxyLogin.ts: HTTP(S) proxies through the app 'login' event; Chromium can't
+  sign in to SOCKS5, so a local HTTP relay (random port and password) does it. tryProxy() says what's wrong
+  (ProxyProblem.tsx, "Check a site"). parseProxy() reads pasted addresses. The default host is empty now: 127.0.0.1:1080
+  looked like a proxy that was set up. Tested with local HTTP and SOCKS5 proxies, with and without sign-in.
+  Not handled: sites' own sign-in boxes (HTTP Basic, as some routers and recorders use).
+- **Auralis tabs**: 4 px apart, outlines drawn inside; rounded rectangles, 40 px rounded squares when the rail is folded.
+
+### Phase 5: more file types and Git (done except debugger, snippets)
 Vexa (file manager):
 1. ~~**Archives**~~ âœ… done, plus the archive manager (create, edit, passwords). Left for later: dragging files out of
    an archive (Windows needs real files when a drag starts); editing .tar.gz and split archives; creating RAR is not possible (see decisions).
@@ -461,5 +474,4 @@ Not in the zip on purpose (all recreated by the steps above): `node_modules` (â‰
   Up to 4 indexes are kept in memory; one inside another is dropped (the outer one answers for it).
 - The dev server doesn't rebuild the main process on changes: restart `npm run dev` after editing `src/main` or `src/preload`.
 - This PC's C: drive is nearly full (about 7 GB free on 13 Dec 2026). Big archive jobs and `npm run dist` need room.
-- **Git is not installed** on this PC yet (and there's no winget), so the source isn't in git and Phase 5's Git work
-  in Devora can't be tested until it is.
+- Hidden windows slow their timers: UI tests need --disable-background-timer-throttling.

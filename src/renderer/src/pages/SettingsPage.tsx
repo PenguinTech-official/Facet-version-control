@@ -1,6 +1,6 @@
 import type React from 'react'
 import { useEffect, useState } from 'react'
-import { SEARCH_ENGINES, type SearchEngineId } from '@shared/browser'
+import { SEARCH_ENGINES, parseProxy, type SearchEngineId } from '@shared/browser'
 import { X } from 'lucide-react'
 import { APPS, SUITE_APPS, type Settings } from '@shared/types'
 import type { HubStatus } from '@shared/recent'
@@ -8,6 +8,7 @@ import { AppIcon } from '../components/AppIcon'
 import { Select } from '../components/Select'
 import { UpdateSettings } from '../components/UpdatePrompt'
 import { useStore } from '../store'
+import { proxyText } from '../apps/browser/ProxyProblem'
 import { torLabel, useTorStatus } from '../apps/browser/useTor'
 
 const ACCENTS = ['#7C6BFF', '#22D3EE', '#0EA5E9', '#A855F7', '#10B981', '#F59E0B', '#F43F5E']
@@ -117,7 +118,7 @@ export function SettingsPage() {
             {APPS[launch.app].name} {launch.version}
           </div>
           <div className="setting-hint">
-            {launch.app === 'hub' ? 'Nine apps' : 'Part of Facet: nine apps'} for browsing, video, files, code, images, PDFs, archives, music and email.
+            {launch.app === 'hub' ? 'Eight apps' : 'Part of Facet: eight apps'} for browsing, video, files, code, images, PDFs, archives, music and email.
           </div>
         </div>
       </section>
@@ -324,6 +325,23 @@ function ProxySettings() {
   const [probe, setProbe] = useState('https://example.com')
   const [route, setRoute] = useState('')
   const manual = settings.proxyMode === 'manual'
+  const [serverError, setServerError] = useState('')
+  const [login, setLogin] = useState<string | null>(null)
+  const server = `${settings.proxyScheme}://${settings.proxyHost}:${settings.proxyPort}`
+  useEffect(() => {
+    void window.facet.browser.proxyLogin().then(setLogin)
+  }, [server])
+
+  /** The address as typed or pasted: a full one also fills in the type, the port and the sign-in. */
+  const saveServer = async (text: string): Promise<void> => {
+    setServerError('')
+    if (!text.trim()) return update({ proxyHost: '' })
+    const p = parseProxy(text)
+    if (!p) return setServerError("That isn't a proxy address. Use a name or IP address, such as 192.168.1.10 or proxy.example.com. SOCKS4 isn't supported.")
+    const next = await window.facet.setSettings({ proxyHost: p.host, ...(p.scheme && { proxyScheme: p.scheme }), ...(p.port && { proxyPort: p.port }) })
+    useStore.setState({ settings: next })
+    if (p.user && (await window.facet.browser.setProxyLogin({ user: p.user, pass: p.pass ?? '' }))) setLogin(p.user)
+  }
 
   const saveSites = (text: string): void => {
     const lines = text.split(/[\n,]+/).map((l) => l.trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, '')).filter(Boolean)
@@ -333,8 +351,9 @@ function ProxySettings() {
 
   const check = async (): Promise<void> => {
     const url = /^https?:\/\//i.test(probe) ? probe : `https://${probe}`
-    const r = await window.facet.browser.proxyCheck(url)
-    setRoute(r ? (r === 'DIRECT' ? 'Direct (no proxy)' : r.replace(/;\s*$/, '')) : "That isn't a web address.")
+    if (!URL.canParse(url)) return setRoute("That isn't a web address.")
+    setRoute('Checking…')
+    setRoute(proxyText(await window.facet.browser.proxyTest(url, 'normal')))
   }
 
   return (
@@ -358,7 +377,7 @@ function ProxySettings() {
       </Row>
       {manual && (
         <>
-          <Row label="Proxy server">
+          <Row label="Proxy server" hint="You can paste a full address, such as socks5://host:1080.">
             <div className="proxy-server">
               <Select
                 aria-label="Proxy type"
@@ -370,10 +389,21 @@ function ProxySettings() {
                   { value: 'https', label: 'HTTPS' }
                 ]}
               />
-              <input className="text-input" defaultValue={settings.proxyHost} placeholder="127.0.0.1" spellCheck={false} aria-label="Proxy host" onBlur={(e) => update({ proxyHost: e.target.value.trim() })} />
-              <input className="number-input" type="number" min={1} max={65535} defaultValue={settings.proxyPort} aria-label="Proxy port" onBlur={(e) => update({ proxyPort: Number(e.target.value) || settings.proxyPort })} />
+              <input
+                key={settings.proxyHost}
+                className="text-input"
+                defaultValue={settings.proxyHost}
+                placeholder="proxy.example.com"
+                spellCheck={false}
+                aria-label="Proxy host"
+                onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+                onBlur={(e) => e.target.value.trim() !== settings.proxyHost && void saveServer(e.target.value)}
+              />
+              <input key={settings.proxyPort} className="number-input" type="number" min={1} max={65535} defaultValue={settings.proxyPort} aria-label="Proxy port" onBlur={(e) => update({ proxyPort: Number(e.target.value) || settings.proxyPort })} />
             </div>
           </Row>
+          {serverError && <p className="setting-hint error section-note">{serverError}</p>}
+          <ProxyLoginRow key={`${server} ${login}`} login={login} setLogin={setLogin} />
           <Row label="Sites" hint="One per line: example.com (with its subdomains), *.example.com, or * for all. Local addresses always go direct.">
             <div className="proxy-sites">
               <Select
@@ -401,7 +431,7 @@ function ProxySettings() {
           {!settings.proxyHost && <p className="setting-hint error section-note">Enter the proxy's address: until then Auralis uses Windows' setting.</p>}
         </>
       )}
-      <Row label="Check a site" hint="Shows how Auralis would reach it now.">
+      <Row label="Check a site" hint="Tries it now and says whether the proxy works.">
         <div className="proxy-server">
           <input className="text-input" value={probe} onChange={(e) => (setProbe(e.target.value), setRoute(''))} onKeyDown={(e) => e.key === 'Enter' && void check()} spellCheck={false} aria-label="Address to check" />
           <button className="btn" onClick={() => void check()}>
@@ -415,6 +445,41 @@ function ProxySettings() {
         </p>
       )}
     </section>
+  )
+}
+
+/** The proxy's user name and password. The password goes straight to Windows' encrypted storage and never comes back. */
+function ProxyLoginRow({ login, setLogin }: { login: string | null; setLogin(v: string | null): void }) {
+  const [user, setUser] = useState('')
+  const [pass, setPass] = useState('')
+  const [error, setError] = useState('')
+  const save = async (): Promise<void> => {
+    if (!user.trim()) return setError('Enter the user name first.')
+    if (await window.facet.browser.setProxyLogin({ user: user.trim(), pass })) setLogin(user.trim())
+    else setError("Windows couldn't store the password, so it wasn't saved.")
+  }
+  return (
+    <>
+      <Row label="Proxy sign-in" hint="Only if your proxy needs one. Saved encrypted, for this proxy only.">
+        {login !== null ? (
+          <div className="proxy-server">
+            <span className="setting-hint">Signs in as {login}</span>
+            <button className="btn" onClick={() => void window.facet.browser.setProxyLogin(null).then(() => setLogin(null))}>
+              Remove
+            </button>
+          </div>
+        ) : (
+          <div className="proxy-server">
+            <input className="text-input login" value={user} placeholder="User name" autoComplete="off" spellCheck={false} aria-label="Proxy user name" onChange={(e) => (setUser(e.target.value), setError(''))} />
+            <input className="text-input login" type="password" value={pass} placeholder="Password" autoComplete="off" aria-label="Proxy password" onChange={(e) => setPass(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && void save()} />
+            <button className="btn" onClick={() => void save()}>
+              Save
+            </button>
+          </div>
+        )}
+      </Row>
+      {error && <p className="setting-hint error section-note">{error}</p>}
+    </>
   )
 }
 

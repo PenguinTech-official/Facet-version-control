@@ -98,6 +98,17 @@ $env:FACET_VMP_SIGN = "1"; npm run dist
 - Files changed by other programs reload by themselves; if you had unsaved changes you choose which to keep.
   Closing a window with unsaved files asks first.
 
+### Git
+
+- **Git panel** (Ctrl Shift G): changed files, what's ready to commit, a message and **Commit**. With nothing chosen the
+  button commits everything. Click a file to compare the old and new version side by side.
+- **Branch, pull and push** at the top: switch or create a branch, publish it, get and send commits. When both sides
+  have new commits Devora asks before combining them; files changed on both sides are listed under Conflicts.
+- Changed files are coloured in the file tree; the branch shows in the status bar.
+- **Discard** asks first. New files go to the Recycle Bin; changes to files already in Git can't be brought back.
+- Uses the Git installed on the PC with its saved sign-in. Projects whose own Git settings run programs are only read
+  after you say you trust them.
+
 ## Zyvera
 
 Open an archive (double-click it, or drop it on the window): its folders are on the left, the open folder's files in a
@@ -223,7 +234,7 @@ scripts             Icon rendering, installer script generator, VMP-signing hook
 2. Browser: private browsing, adblocker, downloads, bookmarks ✅
 3. Separate apps, one installer, player, file manager, Widevine DRM ✅
 4. Code editor: Monaco, file tree, terminal, search, Markdown preview ✅
-5. Archive manager ✅, PDF viewer ✅, image viewer ✅; Git in Devora
+5. Archive manager ✅, PDF viewer ✅, image viewer ✅; Git in Devora ✅
 6. Proxy/VPN
 
 ## Facet launcher
@@ -288,6 +299,9 @@ draws those. It's registered for SVG only when no other program already handles 
 - **Per window**: the chip by the shield chooses this window's road: as in Settings, Directly, through the proxy, or
   through Tor (Tor starts when you pick it). Each road keeps its own cookies and sign-ins.
 
+- **Proxies with a password**: paste `socks5://user:password@host:port` (or `host:port:user:password`) as the server, or
+  fill in Proxy sign-in. The password is encrypted by Windows and only sent to that proxy. If a proxy doesn't work, the
+  page says why (nothing answers, wrong type, sign-in missing or refused), and "Check a site" in Settings tries it.
 - **Proxy** (Settings → Connection): Windows' setting (default), none, or manual HTTP, HTTPS or SOCKS5 with
   **per-site rules**: either every site uses the proxy except a list, or only the listed sites do. Patterns:
   `example.com` (with subdomains), `*.example.com`, `*`. Local addresses always go direct. **Check a site** shows

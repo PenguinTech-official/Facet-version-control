@@ -6,6 +6,7 @@ import { KIND_COLOR, KIND_ICON, kindOf } from '../../components/fileTypes'
 import { baseName, openFile } from './documents'
 import { ask } from './dialog'
 import { useEditor } from './editorStore'
+import { useGit } from './gitStore'
 
 /** Children of each loaded folder. Shared so the tree survives being hidden. */
 const cache = new Map<string, FileEntry[]>()
@@ -48,6 +49,8 @@ export function FileTree({ onTerminal, notify }: { onTerminal(cwd: string): void
   const root = useEditor((s) => s.root)
   const expanded = useEditor((s) => s.expanded)
   const activePath = useEditor((s) => s.tabs.find((t) => t.id === s.activeId)?.path ?? null)
+  const marks = useGit((s) => s.marks)
+  const changedFolders = useGit((s) => s.folders)
   const [, force] = useState(0)
   const [selected, setSelected] = useState<string | null>(null)
   const [renaming, setRenaming] = useState<string | null>(null)
@@ -139,6 +142,7 @@ export function FileTree({ onTerminal, notify }: { onTerminal(cwd: string): void
             entry={e}
             depth={depth}
             open={open}
+            git={e.isDir ? (changedFolders.has(e.path.toLowerCase()) ? 'dir' : '') : (marks.get(e.path.toLowerCase()) ?? '')}
             selected={selected === e.path}
             active={!!activePath && activePath.toLowerCase() === e.path.toLowerCase()}
             onClick={() => {
@@ -249,7 +253,7 @@ function selectedDir(selected: string | null, root: string): string {
   return root
 }
 
-function Row(props: { entry: FileEntry; depth: number; open: boolean; selected: boolean; active: boolean; onClick(): void; onContext(e: React.MouseEvent): void; onKey(e: React.KeyboardEvent): void }) {
+function Row(props: { git: string; entry: FileEntry; depth: number; open: boolean; selected: boolean; active: boolean; onClick(): void; onContext(e: React.MouseEvent): void; onKey(e: React.KeyboardEvent): void }) {
   const { entry: e } = props
   const kind = kindOf(e)
   const Icon = KIND_ICON[kind]
@@ -271,7 +275,8 @@ function Row(props: { entry: FileEntry; depth: number; open: boolean; selected: 
     >
       <span className="tree-twisty">{e.isDir ? props.open ? <ChevronDown size={14} /> : <ChevronRight size={14} /> : null}</span>
       <Icon size={15} color={KIND_COLOR[kind]} className="tree-icon" />
-      <span className="tree-name">{e.name}</span>
+      <span className={`tree-name${props.git ? ` m-${props.git}` : ''}`}>{e.name}</span>
+      {props.git === 'dir' ? <span className="tree-dot" /> : props.git ? <span className={`git-letter m-${props.git}`}>{props.git}</span> : null}
     </button>
   )
 }

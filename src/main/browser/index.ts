@@ -18,6 +18,7 @@ import { attachDownloads, downloadAction, listDownloads } from './downloads'
 import { addVisit, clearHistory, listBookmarks, listHistory, loadLibrary, removeHistory, suggest, toggleBookmark, topSites } from './library'
 import { saveSession, takeSession } from './session'
 import { applyProxy, proxyChanged, proxyLine } from './proxy'
+import { answerFor, loginFor, saveLogin, showRoute, throughRelay, tryProxy } from './proxyLogin'
 import { restartTor, startTor, stopTor, torStatus } from './tor'
 import type { Settings } from '@shared/types'
 
@@ -140,10 +141,11 @@ function applyNetwork(s: Settings): Promise<void> {
       const tor = s.privateTor || torWindowsOpen()
       if (tor) await useTor(await startTor()) // first, so Tor's pages never take another road meanwhile
       else stopTor()
-      await applyProxy(s.privateTor ? [normal] : [normal, incognito], s)
+      const known = proxyLine(s)
+      const line = known && (await throughRelay(known, s))
+      await applyProxy(s.privateTor ? [normal] : [normal, incognito], s, line)
       await direct.setProxy({ mode: 'direct' })
       // "Through the proxy": the proxy from Settings for every site, whatever its per-site rules say.
-      const line = proxyLine(s)
       await viaProxy.setProxy(line ? { mode: 'fixed_servers', proxyRules: `${line.startsWith('SOCKS5') ? 'socks5' : line.startsWith('HTTPS') ? 'https' : 'http'}://${line.split(' ')[1]}`, proxyBypassRules: '<local>' } : NOWHERE)
       await Promise.all([direct, viaProxy].map((x) => x.closeAllConnections()))
       for (const wc of webContents.getAllWebContents()) if (!wc.isDestroyed() && isBrowserSession(wc.session)) wc.setWebRTCIPHandlingPolicy(webRtcPolicy(wc))
@@ -164,6 +166,26 @@ async function useTor(port: number): Promise<void> {
 /** WebRTC never leaks local addresses; through Tor or a proxy it may only use the proxy (no direct UDP). */
 const webRtcPolicy = (wc: WebContents) =>
   (wc.session === incognito && getSettings().privateTor) || wc.session === viaTor || wc.session === viaProxy ? 'disable_non_proxied_udp' : 'default_public_interface_only'
+
+/**
+ * Signs in to the proxy from Settings when it asks. Chromium asks again after a wrong password: the second time for
+ * the same page it isn't answered, so the page fails and says why instead of trying forever.
+ */
+function setupProxyLogin(): void {
+  const asked = new Map<string, number>()
+  app.on('login', (event, wc, details, auth, callback) => {
+    if (!auth.isProxy || (wc && !isBrowserSession(wc.session))) return
+    const login = answerFor(auth.host, auth.port, getSettings())
+    if (!login) return
+    const key = `${wc?.id} ${details.url}`
+    const now = Date.now()
+    for (const [k, t] of asked) if (now - t > 5000) asked.delete(k)
+    if (asked.has(key)) return
+    asked.set(key, now)
+    event.preventDefault()
+    callback(login.user, login.pass)
+  })
+}
 
 function applySecureDns(on: boolean): void {
   app.configureHostResolver({
@@ -309,6 +331,9 @@ function setupPage(wc: WebContents): void {
   })
 
   wc.on('context-menu', (_e, params) => contextMenu(wc, params))
+  wc.on('did-navigate', (_e, url, code) => {
+    if (code === 407) wc.hostWebContents?.send(BROWSER_IPC.proxyRefused, { webContentsId: wc.id, url })
+  })
 
   wc.on('did-start-navigation', (details) => {
     if (details.isMainFrame && !details.isSameDocument) resetCount(wc.id)
@@ -347,6 +372,7 @@ export function setupBrowser(): void {
   setupSession(viaProxy, false)
   setupSession(viaTor, true)
   applySecureDns(getSettings().secureDns)
+  setupProxyLogin()
   void applyNetwork(getSettings())
 
   onSettingsChange((next, prev) => {
@@ -431,11 +457,27 @@ function registerIpc(): void {
   ipcMain.on(BROWSER_IPC.sessionSave, (_e, s: unknown) => saveSession(s))
   ipcMain.handle(BROWSER_IPC.proxyCheck, async (_e, url: unknown) => {
     if (typeof url !== 'string' || !/^https?:\/\/[^\s]{1,2000}$/i.test(url)) return ''
-    return normal.resolveProxy(url)
+    return showRoute(await normal.resolveProxy(url), getSettings())
   })
   ipcMain.handle(BROWSER_IPC.proxyCheckPrivate, async (_e, url: unknown) => {
     if (typeof url !== 'string' || !/^https?:\/\/[^\s]{1,2000}$/i.test(url)) return ''
-    return incognito.resolveProxy(url)
+    return showRoute(await incognito.resolveProxy(url), getSettings())
+  })
+  ipcMain.handle(BROWSER_IPC.proxyTest, async (_e, url: unknown, route: unknown) => {
+    const s = getSettings()
+    if (typeof url !== 'string' || !/^https?:\/\/[^\s]{1,8000}$/i.test(url) || !URL.canParse(url) || !isRoute(route)) return { state: 'direct', server: '' }
+    if (route === 'tor' || (route === 'private' && s.privateTor)) return { state: 'direct', server: '' }
+    await networkQueue
+    return tryProxy(showRoute(await sessionFor(route).resolveProxy(url), s), new URL(url), s)
+  })
+  ipcMain.handle(BROWSER_IPC.proxyLogin, () => loginFor(getSettings())?.user ?? null)
+  ipcMain.handle(BROWSER_IPC.setProxyLogin, async (_e, v: unknown) => {
+    const l = v as { user?: unknown; pass?: unknown } | null
+    if (l && (typeof l.user !== 'string' || typeof l.pass !== 'string' || !l.user || l.user.length > 255 || l.pass.length > 255)) return false
+    if (!saveLogin(getSettings(), l ? { user: l.user as string, pass: l.pass as string } : null)) return false
+    await Promise.all([normal, incognito, viaProxy].map((x) => x.clearAuthCache()))
+    await applyNetwork(getSettings())
+    return true
   })
   ipcMain.handle(BROWSER_IPC.torStatus, () => torStatus())
   ipcMain.handle(BROWSER_IPC.torNewCircuits, async () => {

@@ -28,7 +28,7 @@ export function pacScript(line: string, viaProxyByDefault: boolean, sites: strin
   // Local addresses always go direct (a proxy can't reach your own network anyway).
   return `function FindProxyForURL(url, host) {
   host = host.toLowerCase();
-  if (isPlainHostName(host) || host === "localhost" || shExpMatch(host, "127.*") || shExpMatch(host, "10.*") || shExpMatch(host, "192.168.*")) return "DIRECT";
+  if (isPlainHostName(host) || host === "localhost" || shExpMatch(host, "127.*") || shExpMatch(host, "10.*") || shExpMatch(host, "192.168.*") || /^172\\.(1[6-9]|2\\d|3[01])\\./.test(host)) return "DIRECT";
   var sites = ${JSON.stringify(patterns)};
   for (var i = 0; i < sites.length; i++) {
     var p = sites[i];
@@ -38,8 +38,9 @@ export function pacScript(line: string, viaProxyByDefault: boolean, sites: strin
 }`
 }
 
-export async function applyProxy(sessions: Session[], s: Settings): Promise<void> {
-  const line = s.proxyMode === 'manual' ? proxyLine(s) : null
+/** road: the PAC line to connect to (see throughRelay); null while no proxy is set up. */
+export async function applyProxy(sessions: Session[], s: Settings, road: string | null): Promise<void> {
+  const line = s.proxyMode === 'manual' ? road : null
   const config =
     s.proxyMode === 'direct'
       ? { mode: 'direct' as const }

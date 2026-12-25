@@ -12,6 +12,7 @@ interface ModuleProps {
 }
 import { CertWarning, isCertError } from './CertWarning'
 import { Omnibox } from './Omnibox'
+import { ProxyProblem, isProxyError } from './ProxyProblem'
 import { usePageEvents, useBookmarks } from './pageEvents'
 import { ConnectionButton, DownloadsButton, ShieldButton } from './Popovers'
 import { StartPage } from './StartPage'
@@ -67,6 +68,10 @@ export default function BrowserModule({ tabId, active }: ModuleProps) {
     }
   }, [wcId, url, navCount])
   const [crashed, setCrashed] = useState(false)
+  useEffect(
+    () => window.facet.browser.onProxyRefused((v) => v.webContentsId === wcId && setError({ code: -127, text: 'ERR_PROXY_AUTH_REQUESTED', url: v.url })),
+    [wcId]
+  )
   const [hoverUrl, setHoverUrl] = useState('')
   const [zoom, setZoom] = useState(1)
   const [find, setFind] = useState<FindState>({ open: false, text: '', active: 0, total: 0 })
@@ -445,6 +450,8 @@ export default function BrowserModule({ tabId, active }: ModuleProps) {
               else setError(null)
             }}
           />
+        ) : error && !crashed && isProxyError(error.code) ? (
+          <ProxyProblem key={navCount} url={error.url} route={route} text={`${error.text} (${error.code})`} onRetry={() => reload()} />
         ) : (error || crashed) && (
           <div className="page-error">
             <TriangleAlert size={34} />

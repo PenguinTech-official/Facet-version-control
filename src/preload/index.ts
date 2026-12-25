@@ -10,6 +10,7 @@ import { MAIL_IPC, type Account, type AccountInput, type Draft, type Folder, typ
 type MailResult<T> = { ok: true; value: T } | { ok: false; error: string }
 import { MEDIA_IPC, type MediaInfo, type ResumeEntry } from '@shared/media'
 import { EDITOR_IPC, type Encoding, type ReadResult, type SearchFileResult, type SearchOptions, type TerminalInfo } from '@shared/editor'
+import { GIT_IPC, type GitAction, type GitBranch, type GitDiff, type GitResult, type GitStatus } from '@shared/git'
 import {
   BROWSER_IPC,
   type Bookmark,
@@ -22,7 +23,7 @@ import {
   type Suggestion,
   type Route,
   type SavedSession,
-  type TorStatus
+  type ProxyTest, type TorStatus
 } from '@shared/browser'
 
 /** Subscribes to a main-process event; returns an unsubscribe function. */
@@ -237,6 +238,14 @@ const api = {
     }
   },
 
+  git: {
+    status: (root: string): Promise<GitStatus> => ipcRenderer.invoke(GIT_IPC.status, root),
+    act: (root: string, action: GitAction): Promise<GitResult> => ipcRenderer.invoke(GIT_IPC.act, root, action),
+    branches: (root: string): Promise<GitBranch[]> => ipcRenderer.invoke(GIT_IPC.branches, root),
+    diff: (root: string, path: string, staged: boolean, from?: string): Promise<GitDiff> => ipcRenderer.invoke(GIT_IPC.diff, root, path, staged, from),
+    onChanged: (cb: () => void) => on(GIT_IPC.changed, cb)
+  },
+
   browser: {
     addVisit: (v: { url: string; title: string; favicon?: string }): void => ipcRenderer.send(BROWSER_IPC.addVisit, v),
     suggest: (query: string): Promise<Suggestion[]> => ipcRenderer.invoke(BROWSER_IPC.suggest, query),
@@ -261,6 +270,12 @@ const api = {
     saveSession: (s: SavedSession): void => ipcRenderer.send(BROWSER_IPC.sessionSave, s),
     proxyCheck: (url: string): Promise<string> => ipcRenderer.invoke(BROWSER_IPC.proxyCheck, url),
     proxyCheckPrivate: (url: string): Promise<string> => ipcRenderer.invoke(BROWSER_IPC.proxyCheckPrivate, url),
+    /** Tries the proxy this address would use (in this tab's session). */
+    proxyTest: (url: string, route: Route): Promise<ProxyTest> => ipcRenderer.invoke(BROWSER_IPC.proxyTest, url, route),
+    /** The user name saved for the proxy in Settings (never the password). */
+    proxyLogin: (): Promise<string | null> => ipcRenderer.invoke(BROWSER_IPC.proxyLogin),
+    onProxyRefused: (cb: (v: { webContentsId: number; url: string }) => void) => on(BROWSER_IPC.proxyRefused, cb),
+    setProxyLogin: (login: { user: string; pass: string } | null): Promise<boolean> => ipcRenderer.invoke(BROWSER_IPC.setProxyLogin, login),
     torStatus: (): Promise<TorStatus> => ipcRenderer.invoke(BROWSER_IPC.torStatus),
     torNewCircuits: (): Promise<void> => ipcRenderer.invoke(BROWSER_IPC.torNewCircuits),
     /** This window chose Tor: start it if it isn't running. */

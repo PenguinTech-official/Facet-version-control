@@ -90,7 +90,10 @@ if (!app.requestSingleInstanceLock({ app: appId })) {
     if (appId === 'browser') (await import('./browser')).setupBrowser()
     if (appId !== 'browser' && appId !== 'hub') (await import('./media')).setupMedia() // Devora uses it for images in Markdown previews
     if (appId !== 'browser' && appId !== 'hub') (await import('./fs')).setupFs()
-    if (appId === 'editor') (await import('./editor')).setupEditor()
+    if (appId === 'editor') {
+      ;(await import('./editor')).setupEditor()
+      ;(await import('./git')).setupGit()
+    }
     if (appId === 'music') (await import('./music')).setupMusic()
     if (appId === 'mail') (await import('./mail')).setupMail()
     ;(await import('./updates')).setupUpdates(appId)

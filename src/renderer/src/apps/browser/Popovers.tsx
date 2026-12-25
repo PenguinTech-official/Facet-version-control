@@ -121,10 +121,14 @@ export function ConnectionButton() {
   const asSettings = settings.proxyMode === 'manual' ? 'your proxy, with its site rules' : settings.proxyMode === 'direct' ? 'no proxy' : "Windows' proxy setting"
 
   const detail = (id: Connection): string =>
-    id === 'default' ? `Now: ${asSettings}` : id === 'direct' ? 'No proxy for any site' : id === 'proxy' ? proxy || 'Set up a proxy in Settings first' : torLabel(tor)
+    id === 'default' ? `Now: ${asSettings}` : id === 'direct' ? 'No proxy for any site' : id === 'proxy' ? proxy || 'Not set up yet: opens Settings' : torLabel(tor)
 
   const choose = async (id: Connection): Promise<void> => {
     if (id === connection) return setOpen(false)
+    if (id === 'proxy' && !proxy) {
+      setOpen(false)
+      return useStore.getState().setSettingsOpen(true)
+    }
     setOpen(false)
     if (id === 'tor' && tor.state !== 'ready') {
       // Tor first, so the window's pages never try to load before it's connected.
@@ -154,7 +158,7 @@ export function ConnectionButton() {
         <div className="setting-hint">New windows start as Settings say.</div>
       </div>
       {ROADS.map((r) => (
-        <button key={r.id} className={`popover-row${r.id === connection ? ' on' : ''}`} disabled={r.id === 'proxy' && !proxy} onClick={() => void choose(r.id)}>
+        <button key={r.id} className={`popover-row${r.id === connection ? ' on' : ''}`} onClick={() => void choose(r.id)}>
           <r.icon size={15} />
           <span className="popover-row-text">
             <span>{r.label}</span>

@@ -142,7 +142,7 @@ export const DEFAULT_SETTINGS: Settings = {
   privateTor: false,
   proxyMode: 'system',
   proxyScheme: 'socks5',
-  proxyHost: '127.0.0.1',
+  proxyHost: '',
   proxyPort: 1080,
   proxyDefault: 'proxy',
   proxySites: [],

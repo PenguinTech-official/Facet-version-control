@@ -25,7 +25,7 @@ function looksBinary(buf: Buffer): boolean {
   return false
 }
 
-function decode(buf: Buffer): { text: string; encoding: Encoding } | null {
+export function decode(buf: Buffer): { text: string; encoding: Encoding } | null {
   if (buf[0] === 0xef && buf[1] === 0xbb && buf[2] === 0xbf) return { text: buf.subarray(3).toString('utf8'), encoding: 'utf8bom' }
   if (buf[0] === 0xff && buf[1] === 0xfe) return { text: buf.subarray(2).toString('utf16le'), encoding: 'utf16le' }
   if (buf[0] === 0xfe && buf[1] === 0xff) {

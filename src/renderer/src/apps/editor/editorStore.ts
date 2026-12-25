@@ -15,9 +15,11 @@ export interface EditorTab {
   mtime: number
   /** Set when the file changed or was deleted on disk while it had unsaved changes here. */
   conflict?: 'changed' | 'deleted'
+  /** A comparison from the Git panel instead of a document. */
+  diff?: { path: string; abs: string; staged: boolean; from?: string }
 }
 
-export type SideView = 'files' | 'search' | null
+export type SideView = 'files' | 'search' | 'git' | null
 
 interface EditorState {
   root: string | null
