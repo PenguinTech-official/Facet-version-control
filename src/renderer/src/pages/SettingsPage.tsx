@@ -1,6 +1,6 @@
 import type React from 'react'
 import { useEffect, useState } from 'react'
-import { SEARCH_ENGINES, parseProxy, type SearchEngineId } from '@shared/browser'
+import { SEARCH_ENGINES, ieHost, parseProxy, type SearchEngineId } from '@shared/browser'
 import { X } from 'lucide-react'
 import { APPS, SUITE_APPS, type Settings } from '@shared/types'
 import type { HubStatus } from '@shared/recent'
@@ -248,6 +248,9 @@ function BrowserSettings() {
             options={(Object.keys(SEARCH_ENGINES) as SearchEngineId[]).map((id) => ({ value: id, label: SEARCH_ENGINES[id].name }))}
           />
         </Row>
+        <Row label="Search suggestions" hint="Sends the words you type in the address bar to your search engine as you type. Never addresses, and never in private or Tor tabs.">
+          <Toggle label="Search suggestions" value={settings.searchSuggestions} onChange={set('searchSuggestions')} />
+        </Row>
         <Row label="Continue where you left off" hint="When Auralis starts, opens the tab you were on last. Private tabs are never kept.">
           <Toggle label="Continue where you left off" value={settings.browserRestore} onChange={set('browserRestore')} />
         </Row>
@@ -260,6 +263,8 @@ function BrowserSettings() {
           />
         </Row>
       </section>
+
+      <IeSites />
 
       <ProxySettings />
 
@@ -317,6 +322,61 @@ function BrowserSettings() {
 const SITE = /^(\*\.)?[a-z0-9-]+(\.[a-z0-9-]+)*$|^\*$/i
 
 /** Auralis' proxy: Windows' setting, none, or a manual HTTP / HTTPS / SOCKS5 proxy with per-site rules. */
+/** Sites that open in Internet Explorer mode; public addresses can only be added here. */
+function IeSites() {
+  const sites = useStore((s) => s.settings.ieSites)
+  const update = useStore((s) => s.updateSettings)
+  const [text, setText] = useState('')
+  const [error, setError] = useState('')
+  const add = (): void => {
+    const t = text.trim()
+    const host = ieHost(/^https?:\/\//i.test(t) ? t : `http://${t}`)
+    if (!host || !/[a-z0-9]/i.test(t)) return setError('Type an address such as 192.168.1.64 or camera.example.com.')
+    update({ ieSites: [...new Set([...sites, host])] })
+    setText('')
+    setError('')
+  }
+  return (
+    <section>
+      <h2>Internet Explorer mode</h2>
+      <Row
+        label="Sites that open in this mode"
+        hint="For cameras and recorders whose live view needs an old plug-in. Those plug-ins can control this PC, so add only devices you trust. Not used in private, proxy or Tor windows."
+      >
+        <div className="proxy-server">
+          <input
+            className="text-input"
+            value={text}
+            placeholder="192.168.1.64"
+            aria-label="Address to open in Internet Explorer mode"
+            spellCheck={false}
+            onChange={(e) => (setText(e.target.value), setError(''))}
+            onKeyDown={(e) => e.key === 'Enter' && add()}
+          />
+          <button className="btn" onClick={add}>
+            Add
+          </button>
+        </div>
+      </Row>
+      {error && <p className="setting-hint warn" role="alert">{error}</p>}
+      {sites.length > 0 && (
+        <Row label="Allowed">
+        <div className="chip-list">
+          {sites.map((host) => (
+            <span key={host} className="chip">
+              {host}
+              <button aria-label={`Stop opening ${host} in Internet Explorer mode`} onClick={() => update({ ieSites: sites.filter((h) => h !== host) })}>
+                ×
+              </button>
+            </span>
+          ))}
+        </div>
+        </Row>
+      )}
+    </section>
+  )
+}
+
 function ProxySettings() {
   const settings = useStore((s) => s.settings)
   const update = useStore((s) => s.updateSettings)

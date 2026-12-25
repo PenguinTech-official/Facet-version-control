@@ -1,6 +1,6 @@
 import { forwardRef, useEffect, useRef, useState } from 'react'
 import { Bookmark as BookmarkIcon, Clock, Globe, Lock, Search, Star, TriangleAlert, VenetianMask } from 'lucide-react'
-import { SEARCH_ENGINES, toUrl, type SearchEngineId, type Suggestion } from '@shared/browser'
+import { SEARCH_ENGINES, toUrl, type Route, type SearchEngineId, type Suggestion } from '@shared/browser'
 import { useStore } from '../../store'
 import { TorBadge } from './TorBadge'
 
@@ -9,6 +9,7 @@ const useTorOn = (): boolean => useStore((s) => s.settings.privateTor)
 interface Props {
   url: string
   isPrivate: boolean
+  route: Route
   engine: SearchEngineId
   bookmarked: boolean
   canBookmark: boolean
@@ -40,7 +41,10 @@ export const Omnibox = forwardRef<HTMLInputElement, Props>(function Omnibox(prop
   const [suggestions, setSuggestions] = useState<Suggestion[]>([])
   const [sel, setSel] = useState(0)
   const [editing, setEditing] = useState(false)
+  const [ideas, setIdeas] = useState<string[]>([]) // the search engine's suggestions
   const query = useRef(0)
+  const askTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
+  useEffect(() => () => clearTimeout(askTimer.current), [])
 
   useEffect(() => {
     if (!focused) setText(pretty(url))
@@ -56,7 +60,12 @@ export const Omnibox = forwardRef<HTMLInputElement, Props>(function Omnibox(prop
         ? { url: target, label: typed, detail: `Search ${SEARCH_ENGINES[engine].name}`, kind: 'search' }
         : { url: target, label: target, detail: 'Go to address', kind: 'go' }
     )
-    for (const s of suggestions) if (s.url !== target) rows.push({ url: s.url, label: s.title || s.url, detail: pretty(s.url), favicon: s.favicon, kind: s.kind })
+    // Pages you know first (two of them), then the search engine's ideas, then the rest.
+    const known = suggestions.filter((s) => s.url !== target)
+    const page = (s: Suggestion): Row => ({ url: s.url, label: s.title || s.url, detail: pretty(s.url), favicon: s.favicon, kind: s.kind })
+    rows.push(...known.slice(0, 2).map(page))
+    for (const idea of ideas) rows.push({ url: SEARCH_ENGINES[engine].url.replace('%s', encodeURIComponent(idea)), label: idea, kind: 'search' })
+    rows.push(...known.slice(2, ideas.length ? 4 : undefined).map(page))
   }
 
   const change = (value: string): void => {
@@ -64,14 +73,29 @@ export const Omnibox = forwardRef<HTMLInputElement, Props>(function Omnibox(prop
     setEditing(true)
     setSel(0)
     const id = ++query.current
-    if (!value.trim()) return setSuggestions([])
+    clearTimeout(askTimer.current)
+    if (!value.trim()) {
+      setIdeas([])
+      return setSuggestions([])
+    }
+    // The last ideas stay until new ones come, so the list doesn't jump; the wait keeps half-typed words here.
+    askTimer.current = setTimeout(() => {
+      window.facet.browser.searchSuggest(value, props.route).then((list) => id === query.current && setIdeas(list))
+    }, 180)
     window.facet.browser.suggest(value).then((list) => id === query.current && setSuggestions(list))
+  }
+
+  const forget = (): void => {
+    query.current++ // answers still on their way are for text that's gone
+    clearTimeout(askTimer.current)
+    setSuggestions([])
+    setIdeas([])
   }
 
   const go = (target: string): void => {
     if (!target) return
     setEditing(false)
-    setSuggestions([])
+    forget()
     ;(document.activeElement as HTMLElement | null)?.blur()
     onNavigate(target)
   }
@@ -115,7 +139,7 @@ export const Omnibox = forwardRef<HTMLInputElement, Props>(function Omnibox(prop
         onBlur={() => {
           setFocused(false)
           setEditing(false)
-          setSuggestions([])
+          forget()
         }}
       />
       {zoom !== 1 && (

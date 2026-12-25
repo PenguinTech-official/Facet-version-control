@@ -32,6 +32,27 @@ export const SEARCH_ENGINES: Record<SearchEngineId, { name: string; url: string 
   bing: { name: 'Bing', url: 'https://www.bing.com/search?q=%s' }
 }
 
+/** Where each search engine gives suggestions as ["typed", ["suggestion", …]]. */
+export const SUGGEST_URLS: Record<SearchEngineId, string> = {
+  duckduckgo: 'https://duckduckgo.com/ac/?type=list&q=%s',
+  brave: 'https://search.brave.com/api/suggest?q=%s',
+  startpage: 'https://www.startpage.com/osuggestions?q=%s',
+  google: 'https://suggestqueries.google.com/complete/search?client=firefox&q=%s',
+  bing: 'https://api.bing.com/osjson.aspx?query=%s'
+}
+
+/**
+ * Whether what's typed may go to the search engine for suggestions: only words. Addresses (also half-typed ones,
+ * like 192.168), paths, e-mail addresses and anything long stay on this PC.
+ */
+export function maySuggest(text: string): boolean {
+  const t = text.trim()
+  if (t.length < 2 || t.length > 80) return false
+  if (/[@\\/:]/.test(t)) return false
+  if (/^\d{1,3}(\.\d{0,3}){1,3}\b/.test(t)) return false
+  return /\s/.test(t) || !t.includes('.')
+}
+
 export function isSearchEngineId(v: unknown): v is SearchEngineId {
   return typeof v === 'string' && v in SEARCH_ENGINES
 }
@@ -141,11 +162,50 @@ export function parseProxy(text: string): { scheme?: 'http' | 'https' | 'socks5'
   return { scheme, host: m[4], port, user: m[2] && plain(m[2]), pass: m[2] && plain(m[3]) }
 }
 
+/** The host an address is on, for Internet Explorer mode; '' when it can't be shown there. */
+export function ieHost(url: string): string {
+  try {
+    const u = new URL(url)
+    return (u.protocol === 'http:' || u.protocol === 'https:') && /^[\w.-]{1,253}$/.test(u.hostname) ? u.hostname.toLowerCase() : ''
+  } catch {
+    return ''
+  }
+}
+
+/** An address on your own network (or a plain name, which only your own network knows). */
+export const isLocalHost = (host: string): boolean =>
+  /^(10|127)\.\d+\.\d+\.\d+$|^192\.168\.\d+\.\d+$|^169\.254\.\d+\.\d+$|^172\.(1[6-9]|2\d|3[01])\.\d+\.\d+$/.test(host) || /^[\w-]+$/.test(host) || /\.(local|lan|home\.arpa)$/.test(host)
+
+/** Where an IE view goes in its window, in real pixels. */
+export interface IePlace {
+  x: number
+  y: number
+  w: number
+  h: number
+  show: boolean
+}
+export type IeCommand = ({ cmd: 'place' } & IePlace) | { cmd: 'go'; url: string } | { cmd: 'back' | 'forward' | 'reload' | 'stop' | 'close' }
+export type IeEvent =
+  | { type: 'state'; url: string; back: boolean; forward: boolean; loading: boolean }
+  | { type: 'title'; title: string }
+  /** The page wanted to go to (or open) a site that isn't allowed in IE mode. */
+  | { type: 'blocked'; url: string }
+  | { type: 'newtab'; url: string }
+  | { type: 'filled'; ok: boolean; name: string }
+  | { type: 'ended' }
+
 export const BROWSER_IPC = {
   // renderer -> main
   addVisit: 'browser:add-visit',
   suggest: 'browser:suggest',
+  /** Suggestions from the search engine. */
+  searchSuggest: 'browser:search-suggest',
   topSites: 'browser:top-sites',
+  ieOpen: 'browser:ie-open',
+  ieCommand: 'browser:ie-command',
+  ieEvent: 'browser:ie-event',
+  /** main -> renderer: a sign-in from Netrix went into a page (or found no place). */
+  signInNote: 'browser:sign-in-note',
   bookmarks: 'browser:bookmarks',
   toggleBookmark: 'browser:toggle-bookmark',
   favicon: 'browser:favicon',

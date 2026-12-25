@@ -35,11 +35,14 @@ function sanitize(input: unknown, base: Settings): Settings {
   if (v.theme === 'dark' || v.theme === 'light' || v.theme === 'system') out.theme = v.theme
   if (typeof v.accent === 'string' && HEX.test(v.accent)) out.accent = v.accent
   if (isSearchEngineId(v.searchEngine)) out.searchEngine = v.searchEngine
-  for (const key of ['reduceMotion', 'adblock', 'stripTracking', 'gpc', 'secureDns', 'browserRestore', 'browserRailCollapsed', 'privateTor', 'playerResume', 'playerAutoSubtitles', 'editorWordWrap', 'editorMinimap', 'editorAutoSave', 'recentItems', 'hubShortcut', 'hubAtLogin'] as const) {
+  for (const key of ['searchSuggestions', 'reduceMotion', 'adblock', 'stripTracking', 'gpc', 'secureDns', 'browserRestore', 'browserRailCollapsed', 'privateTor', 'playerResume', 'playerAutoSubtitles', 'editorWordWrap', 'editorMinimap', 'editorAutoSave', 'recentItems', 'hubShortcut', 'hubAtLogin'] as const) {
     if (typeof v[key] === 'boolean') out[key] = v[key] as boolean
   }
   if (Array.isArray(v.adblockAllow)) {
     out.adblockAllow = [...new Set(v.adblockAllow.filter((h): h is string => typeof h === 'string' && /^[\w.-]{1,253}$/.test(h)))].slice(0, 5000)
+  }
+  if (Array.isArray(v.ieSites)) {
+    out.ieSites = [...new Set(v.ieSites.filter((h): h is string => typeof h === 'string' && /^[\w.-]{1,253}$/.test(h)).map((h) => h.toLowerCase()))].slice(0, 500)
   }
   const sleep = num(v.sleepTabsMin, 0, 1440)
   if (sleep !== undefined) out.sleepTabsMin = Math.round(sleep)
@@ -69,7 +72,13 @@ function sanitize(input: unknown, base: Settings): Settings {
 
 function readDisk(): Settings {
   try {
-    if (existsSync(file())) return sanitize(JSON.parse(readFileSync(file(), 'utf8')), DEFAULT_SETTINGS)
+    if (existsSync(file())) {
+      const raw = JSON.parse(readFileSync(file(), 'utf8')) as Partial<Settings> | null
+      const s = sanitize(raw, DEFAULT_SETTINGS)
+      // Older versions saved an example address as if it were a proxy you had set up.
+      if (raw && raw.proxyExampleCleared !== true && s.proxyMode !== 'manual' && s.proxyScheme === 'socks5' && s.proxyHost === '127.0.0.1' && s.proxyPort === 1080) s.proxyHost = ''
+      return s
+    }
   } catch (err) {
     console.warn('[settings] could not read settings, using defaults:', err)
   }

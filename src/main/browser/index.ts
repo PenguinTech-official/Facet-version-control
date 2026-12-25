@@ -11,7 +11,7 @@ import {
   type WebContents
 } from 'electron'
 import { clearCertExceptions, setupCertificates } from './certs'
-import { BROWSER_IPC, PARTITION, isRoute, type Route, type DownloadAction, type OpenTabRequest, type PermissionRequest, SEARCH_ENGINES } from '@shared/browser'
+import { BROWSER_IPC, PARTITION, isRoute, type Route, type DownloadAction, type OpenTabRequest, type PermissionRequest, SEARCH_ENGINES, SUGGEST_URLS, maySuggest } from '@shared/browser'
 import { getSettings, onSettingsChange } from '../settings'
 import { attachSession, forgetCount, resetCount, setAdblockEnabled, adblockReady } from './adblock'
 import { attachDownloads, downloadAction, listDownloads } from './downloads'
@@ -19,6 +19,8 @@ import { addVisit, clearHistory, listBookmarks, listHistory, loadLibrary, remove
 import { saveSession, takeSession } from './session'
 import { applyProxy, proxyChanged, proxyLine } from './proxy'
 import { answerFor, loginFor, saveLogin, showRoute, throughRelay, tryProxy } from './proxyLogin'
+import { setupIe } from './ie'
+import { setupSignIn } from './signIn'
 import { restartTor, startTor, stopTor, torStatus } from './tor'
 import type { Settings } from '@shared/types'
 
@@ -375,6 +377,8 @@ export function setupBrowser(): void {
   setupSession(viaTor, true)
   applySecureDns(getSettings().secureDns)
   setupProxyLogin()
+  setupIe()
+  setupSignIn((ses) => ses === normal || ses === direct)
   void applyNetwork(getSettings())
 
   onSettingsChange((next, prev) => {
@@ -436,6 +440,7 @@ export function setupBrowser(): void {
 function registerIpc(): void {
   ipcMain.on(BROWSER_IPC.addVisit, (_e, v) => addVisit(v ?? {}))
   ipcMain.handle(BROWSER_IPC.suggest, (_e, q) => suggest(q))
+  ipcMain.handle(BROWSER_IPC.searchSuggest, (_e, q: unknown, route: unknown) => searchSuggest(q, route))
   ipcMain.handle(BROWSER_IPC.topSites, () => topSites())
   ipcMain.handle(BROWSER_IPC.bookmarks, () => listBookmarks())
   ipcMain.handle(BROWSER_IPC.toggleBookmark, (_e, v) => {
@@ -503,6 +508,27 @@ function registerIpc(): void {
     resolve(allowed === true)
   })
   ipcMain.handle(BROWSER_IPC.adblockStatus, () => adblockReady())
+}
+
+// ---------- search suggestions ----------
+
+/** Asks the search engine over the tab's own road, without cookies. Private and Tor tabs never ask. */
+async function searchSuggest(q: unknown, route: unknown): Promise<string[]> {
+  const s = getSettings()
+  if (!s.searchSuggestions || typeof q !== 'string' || !maySuggest(q)) return []
+  if (!isRoute(route) || route === 'private' || route === 'tor') return []
+  try {
+    const url = SUGGEST_URLS[s.searchEngine].replace('%s', encodeURIComponent(q.trim()))
+    const res = await sessionFor(route).fetch(url, { credentials: 'omit', cache: 'no-store', signal: AbortSignal.timeout(3000) })
+    if (!res.ok) return []
+    const text = await res.text()
+    const list = text.length < 100_000 ? (JSON.parse(text) as unknown[])[1] : null
+    if (!Array.isArray(list)) return []
+    const typed = q.trim().toLowerCase()
+    return [...new Set(list.filter((x): x is string => typeof x === 'string' && x.length <= 120 && x.trim().toLowerCase() !== typed).map((x) => x.trim()))].slice(0, 6)
+  } catch {
+    return [] // no answer: the box works without them
+  }
 }
 
 // ---------- favicons ----------

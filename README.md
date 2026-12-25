@@ -276,6 +276,29 @@ browsing data forgets them all. Other Facet apps (Elaris included) never accept 
 
 With **Continue where you left off** on, Auralis reopens the tab you were on last; with it off, it starts fresh.
 
+## Auralis: search suggestions
+
+While you type words in the address bar, your search engine's suggestions appear with your own history and bookmarks.
+Addresses (also half-typed ones), paths and e-mail addresses are never sent, and private and Tor tabs never ask. Off
+switch: Settings → Search suggestions.
+
+## Auralis: Internet Explorer mode
+
+For cameras and recorders whose live view needs an old ActiveX plug-in. Open the device, click the **screen button** beside
+the address and choose **Allow**; that address then always opens in this mode. It uses the Internet Explorer 11 engine
+that is part of Windows, 32-bit like those plug-ins, in a small program of its own per tab.
+
+- Such plug-ins can control the PC: allow only devices you trust. The page can't leave the addresses you allowed.
+- The button shows for addresses on your own network. Add others in Settings → Internet Explorer mode.
+- The page hides while an Auralis menu is over it. Not available in private, proxy and Tor windows.
+- The device may ask to install its plug-in, once.
+
+## Auralis and Netrix
+
+Netrix can open a device's page in Auralis with the user name and password saved in its vault already filled in. Netrix
+keeps the password: Auralis gets it for that one page, holds it in memory only, and forgets it after filling it in (or
+after 3 minutes). You press the login button yourself. Needs Netrix with "Device pages" in its settings.
+
 ## Explorer thumbnails
 
 Files that Facet apps open keep their pictures in Explorer: photos and video frames come from Windows, with the

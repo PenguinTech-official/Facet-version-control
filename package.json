@@ -1,7 +1,7 @@
 {
   "name": "facet",
   "productName": "Facet",
-  "version": "0.4.1",
+  "version": "0.5.0",
   "description": "Facet: Auralis (browser), Veyra (video player), Devora (code editor), Zyvera (archives), Lumora (images), Docura (PDF), Sonora (music) and Elaris (email). Separate apps, one install.",
   "main": "./out/main/index.js",
   "private": true,
@@ -11,9 +11,9 @@
     "start": "electron-vite preview",
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
     "icons": "electron scripts/make-icons.cjs",
-    "dist": "npm run build && node scripts/fetch-tor.mjs && node scripts/build-thumbs.mjs && node scripts/make-installer-nsh.mjs && electron-builder --win",
-    "pack": "npm run build && node scripts/fetch-tor.mjs && electron-builder --win --dir",
-    "release": "npm run build && node scripts/fetch-tor.mjs && node scripts/build-thumbs.mjs && node scripts/make-installer-nsh.mjs && electron-builder --win --publish always"
+    "dist": "npm run build && node scripts/fetch-tor.mjs && node scripts/build-thumbs.mjs && node scripts/build-ie.mjs && node scripts/make-installer-nsh.mjs && electron-builder --win",
+    "pack": "npm run build && node scripts/fetch-tor.mjs && node scripts/build-ie.mjs && electron-builder --win --dir",
+    "release": "npm run build && node scripts/fetch-tor.mjs && node scripts/build-thumbs.mjs && node scripts/build-ie.mjs && node scripts/make-installer-nsh.mjs && electron-builder --win --publish always"
   },
   "dependencies": {
     "@ffprobe-installer/ffprobe": "^2.1.2",
@@ -94,7 +94,8 @@
         "from": "resources/native",
         "to": "native",
         "filter": [
-          "FacetThumbs.dll"
+          "FacetThumbs.dll",
+          "FacetIe.exe"
         ]
       }
     ],

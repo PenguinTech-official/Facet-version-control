@@ -78,7 +78,8 @@ if (!app.requestSingleInstanceLock({ app: appId })) {
     // The Hub again (Start menu, desktop): show its flyout.
     if (appId === 'hub') return hubShow?.(null)
     const again = parseArgs(argv, cwd)
-    openApp(appId, again.files, true)
+    if (again.signIn && appId === 'browser') void signInFiles(again.signIn).then((files) => files.length && openApp(appId, files, true))
+    else openApp(appId, again.files, true)
   })
 
   app.whenReady().then(async () => {
@@ -103,7 +104,7 @@ if (!app.requestSingleInstanceLock({ app: appId })) {
       hubShow = hub.showFlyout
       return
     }
-    createWindow(args.files)
+    createWindow(args.signIn && appId === 'browser' ? await signInFiles(args.signIn) : args.files)
     if (appId === 'browser') (await import('./drm')).setupDrm()
   })
 
@@ -122,6 +123,12 @@ if (!app.requestSingleInstanceLock({ app: appId })) {
     flushSettings()
     JsonFile.flushAll()
   })
+}
+
+/** The device page Netrix wants shown (its sign-in waits in browser/signIn.ts); nothing when Netrix doesn't answer. */
+async function signInFiles(link: string): Promise<string[]> {
+  const url = await (await import('./browser/signIn')).openSignInLink(link)
+  return url ? [url] : []
 }
 
 /** Earlier versions kept browser history in the shared folder; copy it into the browser's own folder once. */

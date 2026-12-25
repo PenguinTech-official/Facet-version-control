@@ -7,7 +7,7 @@ import { torLabel, useTorStatus } from './useTor'
 import { formatBytes, useDownloads } from './downloadsStore'
 
 /** A toolbar button with a popover. Closes on outside click, Escape, or when focus moves into the web page. */
-function PopoverButton(props: {
+export function PopoverButton(props: {
   icon: React.ReactNode
   label: string
   className?: string

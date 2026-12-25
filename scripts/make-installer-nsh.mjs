@@ -194,6 +194,10 @@ add(`  WriteRegStr SHCTX "Software\\Classes\\Facet.Browser.URL\\shell\\open\\com
 add('  WriteRegStr SHCTX "Software\\Facet\\browser\\Capabilities\\URLAssociations" "http" "Facet.Browser.URL"')
 add('  WriteRegStr SHCTX "Software\\Facet\\browser\\Capabilities\\URLAssociations" "https" "Facet.Browser.URL"')
 add(`  ; E-mail links (mailto) for ${NAME.mail}`)
+// Netrix opens a device's page in Auralis with a one-time link (src/main/browser/signIn.ts).
+add('  WriteRegStr SHCTX "Software\\Classes\\facet-auralis" "" "URL:Auralis sign-in from Netrix"')
+add('  WriteRegStr SHCTX "Software\\Classes\\facet-auralis" "URL Protocol" ""')
+add(`  WriteRegStr SHCTX "Software\\Classes\\facet-auralis\\shell\\open\\command" "" '"${EXE}" --app=browser "%1"'`)
 add(`  WriteRegStr SHCTX "Software\\Classes\\Facet.Mail.URL" "" "${NAME.mail} e-mail link"`)
 add('  WriteRegStr SHCTX "Software\\Classes\\Facet.Mail.URL" "URL Protocol" ""')
 add(`  WriteRegStr SHCTX "Software\\Classes\\Facet.Mail.URL\\DefaultIcon" "" "${ICON('mail')},0"`)
@@ -273,6 +277,7 @@ for (const [progId, , , exts] of TYPES) {
   for (const ext of exts) add(`  DeleteRegValue SHCTX "Software\\Classes\\.${ext}\\OpenWithProgids" "${progId}"`)
 }
 add('  DeleteRegKey SHCTX "Software\\Classes\\Facet.Browser.URL"')
+add('  DeleteRegKey SHCTX "Software\\Classes\\facet-auralis"')
 add('  DeleteRegKey SHCTX "Software\\Classes\\Facet.Mail.URL"')
 add(`  DeleteRegKey SHCTX "Software\\Clients\\StartMenuInternet\\${REG.browser}"`)
 for (const id of SUITE_APPS) add(`  DeleteRegValue SHCTX "Software\\RegisteredApplications" "${REG[id]}"`)

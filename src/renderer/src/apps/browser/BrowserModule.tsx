@@ -2,7 +2,7 @@ import type React from 'react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { WebviewTag } from 'electron'
 import { ArrowLeft, ArrowRight, ChevronDown, ChevronUp, RotateCw, TriangleAlert, X } from 'lucide-react'
-import { PARTITION, routeOf } from '@shared/browser'
+import { PARTITION, routeOf, type IeEvent } from '@shared/browser'
 import { moduleKeys } from '../../hooks/useShortcuts'
 import { useStore } from '../../store'
 
@@ -11,6 +11,7 @@ interface ModuleProps {
   active: boolean
 }
 import { CertWarning, isCertError } from './CertWarning'
+import { IeButton, IeView, usesIe } from './IeMode'
 import { Omnibox } from './Omnibox'
 import { ProxyProblem, TorProblem, isProxyError } from './ProxyProblem'
 import { usePageEvents, useBookmarks } from './pageEvents'
@@ -74,6 +75,40 @@ export default function BrowserModule({ tabId, active }: ModuleProps) {
     () => window.facet.browser.onProxyRefused((v) => v.webContentsId === wcId && setError({ code: -127, text: 'ERR_PROXY_AUTH_REQUESTED', url: v.url })),
     [wcId]
   )
+  // ---------- Internet Explorer mode ----------
+
+  const ieSites = useStore((s) => s.settings.ieSites)
+  const ie = usesIe(url, route, ieSites)
+  const inIe = useRef(ie)
+  useEffect(() => {
+    if (inIe.current === ie) return
+    inIe.current = ie
+    // The other engine opens the page anew, from the address shown.
+    setSrc(urlRef.current)
+    setReady(false)
+    setWcId(null)
+    setError(null)
+    setLoading(false)
+    setTabMeta(tabId, { loading: false })
+    setNav({ back: false, forward: false })
+  }, [ie, tabId, setTabMeta])
+  const ieGo = (cmd: 'back' | 'forward' | 'reload' | 'stop'): void => window.facet.browser.ieCommand(tabId, { cmd })
+  /** A line above the page: a sign-in filled in by Netrix, or an address IE mode refused. */
+  const [note, setNote] = useState<{ text: string; url?: string } | null>(null)
+  const signInNote = (ok: boolean, name: string): void =>
+    setNote({ text: ok ? `Netrix filled in the sign-in${name ? ` for ${name}` : ''}. Auralis hasn't saved it.` : "Netrix sent a sign-in, but this page has no password box to put it in." })
+  // A sign-in box is answered before the page (and so its id) is known here: keep the last note until it is.
+  const [handed, setHanded] = useState<{ webContentsId: number; ok: boolean; name: string } | null>(null)
+  useEffect(() => window.facet.browser.onSignInNote(setHanded), [])
+  useEffect(() => {
+    if (handed && handed.webContentsId === wcId) signInNote(handed.ok, handed.name)
+  }, [handed, wcId])
+  useEffect(() => {
+    if (!note || note.url) return
+    const t = setTimeout(() => setNote(null), 8000)
+    return () => clearTimeout(t)
+  }, [note])
+
   const [hoverUrl, setHoverUrl] = useState('')
   const [zoom, setZoom] = useState(1)
   const [find, setFind] = useState<FindState>({ open: false, text: '', active: 0, total: 0 })
@@ -98,13 +133,15 @@ export default function BrowserModule({ tabId, active }: ModuleProps) {
       if (!target) return
       setError(null)
       setCrashed(false)
-      if (view && ready) view.loadURL(target).catch(() => undefined) // failures arrive as did-fail-load
+      setNote(null)
+      if (inIe.current && usesIe(target, route, ieSites)) return window.facet.browser.ieCommand(tabId, { cmd: 'go', url: target })
+      if (view && ready && !usesIe(target, route, ieSites)) view.loadURL(target).catch(() => undefined) // failures arrive as did-fail-load
       else {
         setSrc(target)
         setUrl(target)
       }
     },
-    [view, ready]
+    [view, ready, route, ieSites, tabId]
   )
 
   const reload = useCallback(
@@ -260,7 +297,7 @@ export default function BrowserModule({ tabId, active }: ModuleProps) {
   }, [active, asleep, tabId, setTabMeta])
 
   useEffect(() => {
-    if (active || isPrivate || !sleepMin || !src || asleep) return
+    if (active || isPrivate || !sleepMin || !src || asleep || ie) return // a camera's live view stays awake
     const timer = setInterval(() => {
       const since = hiddenSince.current
       if (!since || Date.now() - since < sleepMin * 60_000) return
@@ -276,7 +313,7 @@ export default function BrowserModule({ tabId, active }: ModuleProps) {
       setTabMeta(tabId, { asleep: true, loading: false })
     }, 30_000)
     return () => clearInterval(timer)
-  }, [active, isPrivate, sleepMin, src, asleep, view, tabId, setTabMeta])
+  }, [active, isPrivate, sleepMin, src, asleep, ie, view, tabId, setTabMeta])
 
   // ---------- keyboard ----------
 
@@ -296,6 +333,12 @@ export default function BrowserModule({ tabId, active }: ModuleProps) {
     if (ctrl && k === 'j') {
       setDownloadsOpen(true)
       return true
+    }
+    if (ie) {
+      if ((ctrl && k === 'r') || k === 'f5') return ieGo('reload'), true
+      if (e.altKey && k === 'arrowleft') return nav.back && ieGo('back'), true
+      if (e.altKey && k === 'arrowright') return nav.forward && ieGo('forward'), true
+      return false
     }
     if (!view || !ready) return false
     if (ctrl && k === 'f') return openFind(), true
@@ -340,25 +383,46 @@ export default function BrowserModule({ tabId, active }: ModuleProps) {
     setFind({ open: false, text: '', active: 0, total: 0 })
   }
 
+  const onIe = (e: IeEvent): void => {
+    if (e.type === 'state') {
+      setNav({ back: e.back, forward: e.forward })
+      setLoading(e.loading)
+      setTabMeta(tabId, { loading: e.loading })
+      // about:blank and IE's own error pages (res:) aren't the site: keep showing its address.
+      if (/^https?:/.test(e.url)) {
+        setUrl(e.url)
+        setTabMeta(tabId, { current: e.url })
+      }
+    } else if (e.type === 'title') {
+      setTabMeta(tabId, { title: e.title || hostOf(urlRef.current) })
+      if (/^https?:/.test(urlRef.current)) window.facet.browser.addVisit({ url: urlRef.current, title: e.title, favicon: faviconRef.current })
+    } else if (e.type === 'newtab') useStore.getState().openTab({ url: e.url })
+    else if (e.type === 'blocked') {
+      const web = /^https?:/i.test(e.url)
+      setNote({ text: web ? `This page wanted to open ${hostOf(e.url)}, which isn't allowed in Internet Explorer mode.` : "This page wanted to open something that isn't a web page. It was blocked.", url: web ? e.url : undefined })
+    } else if (e.type === 'filled') signInNote(e.ok, e.name)
+    else if (e.type === 'ended') setLoading(false)
+  }
+
   if (!tab) return null
   const showPage = src !== '' && !asleep
-  const canBookmark = !isPrivate && /^https?:/.test(url)
+  const canBookmark = !isPrivate && !ie && /^https?:/.test(url)
 
   return (
     <div className={`browser${isPrivate ? ' private' : ''}`}>
       <div className="browser-toolbar">
-        <button className="tool-btn" disabled={!nav.back} onClick={() => view?.goBack()} title="Back (Alt+Left)" aria-label="Back">
+        <button className="tool-btn" disabled={!nav.back} onClick={() => (ie ? ieGo('back') : view?.goBack())} title="Back (Alt+Left)" aria-label="Back">
           <ArrowLeft size={17} />
         </button>
-        <button className="tool-btn" disabled={!nav.forward} onClick={() => view?.goForward()} title="Forward (Alt+Right)" aria-label="Forward">
+        <button className="tool-btn" disabled={!nav.forward} onClick={() => (ie ? ieGo('forward') : view?.goForward())} title="Forward (Alt+Right)" aria-label="Forward">
           <ArrowRight size={17} />
         </button>
         {loading ? (
-          <button className="tool-btn" onClick={() => view?.stop()} title="Stop" aria-label="Stop loading">
+          <button className="tool-btn" onClick={() => (ie ? ieGo('stop') : view?.stop())} title="Stop" aria-label="Stop loading">
             <X size={17} />
           </button>
         ) : (
-          <button className="tool-btn" disabled={!showPage} onClick={() => reload()} title="Reload (Ctrl+R)" aria-label="Reload">
+          <button className="tool-btn" disabled={!showPage} onClick={() => (ie ? ieGo('reload') : reload())} title="Reload (Ctrl+R)" aria-label="Reload">
             <RotateCw size={16} />
           </button>
         )}
@@ -367,6 +431,7 @@ export default function BrowserModule({ tabId, active }: ModuleProps) {
           ref={omniRef}
           url={showPage || asleep ? url : ''}
           isPrivate={isPrivate}
+          route={route}
           engine={engine}
           bookmarked={bookmarked}
           canBookmark={canBookmark}
@@ -377,8 +442,9 @@ export default function BrowserModule({ tabId, active }: ModuleProps) {
           onResetZoom={() => setZoomLevel(1)}
         />
 
+        <IeButton url={showPage ? url : ''} route={route} />
         {!isPrivate && <ConnectionButton />}
-        <ShieldButton url={url} blocked={blocked} onReload={() => reload()} />
+        {!ie && <ShieldButton url={url} blocked={blocked} onReload={() => reload()} />}
         {active && <DownloadsButton forceOpen={downloadsOpen} onClosed={() => setDownloadsOpen(false)} />}
       </div>
 
@@ -398,8 +464,24 @@ export default function BrowserModule({ tabId, active }: ModuleProps) {
         </div>
       ))}
 
+      {note && (
+        <div className="permission-bar" role="status">
+          <span>{note.text}</span>
+          {note.url && (
+            <button className="btn primary" onClick={() => (useStore.getState().openTab({ url: note.url }), setNote(null))}>
+              Open in a new tab
+            </button>
+          )}
+          <button className="btn" onClick={() => setNote(null)}>
+            Close
+          </button>
+        </div>
+      )}
+
       <div className="browser-page">
-        {showPage ? (
+        {showPage && ie ? (
+          <IeView tabId={tabId} url={url} route={route} active={active} onEvent={onIe} />
+        ) : showPage ? (
           <webview key={route} ref={setView as unknown as React.Ref<HTMLElement>} src={src} partition={PARTITION[route]} className="webview" {...({ allowpopups: 'true' } as object)} />
         ) : asleep ? (
           <div className="page-message">This tab is asleep to save memory.</div>

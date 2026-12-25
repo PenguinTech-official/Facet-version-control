@@ -6011,6 +6011,24 @@ button.status-item:hover,
   background: var(--bg-hover);
 }
 
+.tool-btn.ie-mode.on {
+  width: auto;
+  gap: 5px;
+  padding: 0 8px;
+  display: flex;
+  border-radius: 8px;
+  color: #3b9eff;
+  background: color-mix(in srgb, #3b9eff 14%, transparent);
+}
+
+/* Internet Explorer draws in a window of its own on top of this. */
+.ie-view {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+}
+
 .connection-label {
   font-size: 12px;
   font-weight: 600;

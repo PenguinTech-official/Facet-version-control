@@ -73,6 +73,8 @@ export interface Settings {
 
   // ----- Browser -----
   searchEngine: SearchEngineId
+  /** Ask the search engine for suggestions while typing (never in private or Tor tabs). */
+  searchSuggestions: boolean
   adblock: boolean
   /** Sites (host names) where the adblocker is turned off. */
   adblockAllow: string[]
@@ -92,10 +94,14 @@ export interface Settings {
   proxyScheme: 'http' | 'https' | 'socks5'
   proxyHost: string
   proxyPort: number
+  /** The old filled-in example address (127.0.0.1:1080, before 0.4.0) has been cleared once. */
+  proxyExampleCleared: boolean
   /** Every site uses the proxy except proxySites, or only proxySites do. */
   proxyDefault: 'proxy' | 'direct'
   /** Site patterns: example.com (and its subdomains), *.example.com, or *. */
   proxySites: string[]
+  /** Hosts that open in Internet Explorer mode (Windows' own IE engine, where old plug-ins may run). */
+  ieSites: string[]
 
   // ----- Player -----
   /** Continue videos where you left off. */
@@ -131,6 +137,7 @@ export const DEFAULT_SETTINGS: Settings = {
   reduceMotion: false,
   windowBounds: {},
   searchEngine: 'duckduckgo',
+  searchSuggestions: true,
   adblock: true,
   adblockAllow: [],
   stripTracking: true,
@@ -144,8 +151,10 @@ export const DEFAULT_SETTINGS: Settings = {
   proxyScheme: 'socks5',
   proxyHost: '',
   proxyPort: 1080,
+  proxyExampleCleared: true,
   proxyDefault: 'proxy',
   proxySites: [],
+  ieSites: [],
   playerResume: true,
   playerVolume: 1,
   playerAutoSubtitles: true,

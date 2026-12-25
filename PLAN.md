@@ -331,6 +331,20 @@ Each step was shown as a mockup first and built after the user picked an option.
   Not handled: sites' own sign-in boxes (HTTP Basic, as some routers and recorders use).
 - **Auralis tabs**: 4 px apart, outlines drawn inside; rounded rectangles, 40 px rounded squares when the rail is folded.
 
+### 0.5.0 (25 Dec 2026)
+- **Search suggestions** (user's pick: normal tabs only): searchSuggest() in main/browser/index.ts, over the tab's own
+  session without cookies; maySuggest() in shared/browser.ts decides what may be sent.
+- **Internet Explorer mode** (option A: inside the tab): native/ie/FacetIe.cs (WinForms WebBrowser, x86, built by
+  scripts/build-ie.mjs with Windows' csc, so C# 5), one process per tab, JSON lines over stdin/stdout, main/browser/ie.ts.
+  Its window is a WS_CHILD of Auralis's window and must be WS_EX_LAYERED: otherwise Chromium paints over it. IeView
+  (IeMode.tsx) samples elementFromPoint to hide it under menus. ieSites = hosts; Navigating cancels every other host,
+  also in frames. Tested with Windows Media Player's ActiveX playing video; not yet with a real camera's plug-in.
+- **Netrix sign-in** (main/browser/signIn.ts): facet-auralis://open?pipe=…&code=… → one-time answer over a named pipe
+  → filled once into that host's page (frames too, HTTP Basic/Digest too, IE mode too), only in normal/direct sessions.
+  The Netrix half is Netrix.Core/Networking/SignInHandover.cs and Netrix.App/Services/DevicePages.cs.
+- The old example proxy 127.0.0.1:1080, saved by versions before 0.4.0, is cleared once.
+- **Extensions**: the user said not now.
+
 ### 0.4.1 (25 Dec 2026)
 - **Tor for a window never started** ("Tor offline"): applyNetwork only started Tor when a page already used its session,
   and none can before the switch. torWindows now remembers the windows set to Tor. TorProblem (ProxyProblem.tsx) shows

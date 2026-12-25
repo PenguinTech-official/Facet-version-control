@@ -5,6 +5,8 @@ import { toAppId, type AppId } from '@shared/types'
 export interface ParsedArgs {
   app: AppId | null
   files: string[]
+  /** A sign-in Netrix hands to Auralis (see browser/signIn.ts). */
+  signIn?: string
 }
 
 /**
@@ -14,6 +16,7 @@ export interface ParsedArgs {
 export function parseArgs(argv: string[], cwd: string = process.cwd()): ParsedArgs {
   let app: AppId | null = null
   const files: string[] = []
+  let signIn: string | undefined
 
   for (let i = 1; i < argv.length; i++) {
     const arg = argv[i]
@@ -23,6 +26,8 @@ export function parseArgs(argv: string[], cwd: string = process.cwd()): ParsedAr
       app = toAppId(argv[++i])
     } else if (/^https?:\/\/\S+$/i.test(arg)) {
       files.push(arg) // a web link, for the browser
+    } else if (/^facet-auralis:/i.test(arg)) {
+      if (arg.length < 512) signIn = arg
     } else if (/^mailto:\S*$/i.test(arg)) {
       files.push(arg) // an e-mail link, for Elaris
     } else if (!arg.startsWith('-')) {
@@ -38,5 +43,5 @@ export function parseArgs(argv: string[], cwd: string = process.cwd()): ParsedAr
   }
 
   if (!app) app = toAppId(process.env.FACET_APP)
-  return { app, files }
+  return { app, files, signIn }
 }

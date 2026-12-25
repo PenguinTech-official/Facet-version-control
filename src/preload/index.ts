@@ -13,6 +13,9 @@ import { EDITOR_IPC, type Encoding, type ReadResult, type SearchFileResult, type
 import { GIT_IPC, type GitAction, type GitBranch, type GitDiff, type GitResult, type GitStatus } from '@shared/git'
 import {
   BROWSER_IPC,
+  type IeCommand,
+  type IeEvent,
+  type IePlace,
   type Bookmark,
   type CertProblem,
   type DownloadAction,
@@ -249,6 +252,17 @@ const api = {
   browser: {
     addVisit: (v: { url: string; title: string; favicon?: string }): void => ipcRenderer.send(BROWSER_IPC.addVisit, v),
     suggest: (query: string): Promise<Suggestion[]> => ipcRenderer.invoke(BROWSER_IPC.suggest, query),
+    /** Shows a tab in Internet Explorer mode; '' or why it can't. */
+    ieOpen: (tab: string, url: string, route: Route, at: IePlace): Promise<string> => ipcRenderer.invoke(BROWSER_IPC.ieOpen, tab, url, route, at),
+    ieCommand: (tab: string, c: IeCommand): void => ipcRenderer.send(BROWSER_IPC.ieCommand, tab, c),
+    onIeEvent: (cb: (tab: string, e: IeEvent) => void): (() => void) => {
+      const f = (_e: unknown, tab: string, e: IeEvent): void => cb(tab, e)
+      ipcRenderer.on(BROWSER_IPC.ieEvent, f)
+      return () => void ipcRenderer.off(BROWSER_IPC.ieEvent, f)
+    },
+    onSignInNote: (cb: (v: { webContentsId: number; ok: boolean; name: string }) => void) => on(BROWSER_IPC.signInNote, cb),
+    /** The search engine's suggestions; empty when they're off or the tab is private or on Tor. */
+    searchSuggest: (query: string, route: Route): Promise<string[]> => ipcRenderer.invoke(BROWSER_IPC.searchSuggest, query, route),
     topSites: (): Promise<HistoryEntry[]> => ipcRenderer.invoke(BROWSER_IPC.topSites),
     bookmarks: (): Promise<Bookmark[]> => ipcRenderer.invoke(BROWSER_IPC.bookmarks),
     toggleBookmark: (v: { url: string; title: string; favicon?: string }): Promise<boolean> =>
