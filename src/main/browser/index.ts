@@ -33,8 +33,10 @@ const sessionFor = (r: Route): Session => ({ normal, private: incognito, direct,
 const isBrowserSession = (ses: Session): boolean => [normal, incognito, direct, viaProxy, viaTor].includes(ses)
 /** Sessions that keep nothing: private tabs and Tor windows. */
 const isEphemeral = (ses: Session): boolean => ses === incognito || ses === viaTor
+/** Windows set to Tor, by their UI's id: they need Tor before their first page exists. */
+const torWindows = new Set<number>()
 /** Somewhere a Tor window is open: Tor must keep running even with "Tor for private tabs" off. */
-const torWindowsOpen = (): boolean => webContents.getAllWebContents().some((w) => !w.isDestroyed() && w.session === viaTor)
+const torWindowsOpen = (): boolean => torWindows.size > 0 || webContents.getAllWebContents().some((w) => !w.isDestroyed() && w.session === viaTor)
 
 /** Shortcuts that must work even while a web page has keyboard focus. */
 function isAppShortcut(input: Electron.Input): boolean {
@@ -443,8 +445,16 @@ function registerIpc(): void {
     return added
   })
   ipcMain.handle(BROWSER_IPC.favicon, (_e, url: unknown, route: unknown) => fetchFavicon(url, isRoute(route) ? route : 'private'))
-  // A window switched to Tor: start Tor if "Tor for private tabs" hasn't already.
-  ipcMain.handle(BROWSER_IPC.useTor, () => applyNetwork(getSettings()))
+  // A window switched to Tor (or away from it): start Tor if it isn't running, stop it once nothing needs it.
+  ipcMain.handle(BROWSER_IPC.useTor, (e, on: unknown) => {
+    const id = e.sender.id
+    if (on !== true) torWindows.delete(id)
+    else if (!torWindows.has(id)) {
+      torWindows.add(id)
+      e.sender.once('destroyed', () => torWindows.delete(id) && void applyNetwork(getSettings()))
+    }
+    return applyNetwork(getSettings())
+  })
   ipcMain.handle(BROWSER_IPC.clearData, async () => {
     clearHistory()
     await clearCertExceptions()

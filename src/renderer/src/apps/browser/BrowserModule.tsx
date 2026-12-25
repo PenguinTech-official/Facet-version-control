@@ -12,7 +12,7 @@ interface ModuleProps {
 }
 import { CertWarning, isCertError } from './CertWarning'
 import { Omnibox } from './Omnibox'
-import { ProxyProblem, isProxyError } from './ProxyProblem'
+import { ProxyProblem, TorProblem, isProxyError } from './ProxyProblem'
 import { usePageEvents, useBookmarks } from './pageEvents'
 import { ConnectionButton, DownloadsButton, ShieldButton } from './Popovers'
 import { StartPage } from './StartPage'
@@ -36,6 +36,8 @@ export default function BrowserModule({ tabId, active }: ModuleProps) {
   const connection = useStore((s) => s.connection)
   /** The session this tab uses: private, or the window's connection (Settings' road, direct, proxy, Tor). */
   const route = routeOf(isPrivate, connection)
+  const privateTor = useStore((s) => s.settings.privateTor)
+  const usesTor = route === 'tor' || (route === 'private' && privateTor)
 
   const [src, setSrc] = useState(tab?.url ?? '') // address the <webview> is created with
   const [url, setUrl] = useState(tab?.url ?? '') // address currently shown
@@ -450,6 +452,8 @@ export default function BrowserModule({ tabId, active }: ModuleProps) {
               else setError(null)
             }}
           />
+        ) : error && !crashed && usesTor ? (
+          <TorProblem url={error.url} text={error.text} onRetry={() => reload()} />
         ) : error && !crashed && isProxyError(error.code) ? (
           <ProxyProblem key={navCount} url={error.url} route={route} text={`${error.text} (${error.code})`} onRetry={() => reload()} />
         ) : (error || crashed) && (

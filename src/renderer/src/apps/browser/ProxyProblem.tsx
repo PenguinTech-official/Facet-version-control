@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react'
-import { Network } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { Layers, Network } from 'lucide-react'
 import type { ProxyTest, Route } from '@shared/browser'
 import { useStore } from '../../store'
+import { torLabel, useTorStatus } from './useTor'
 
 /** Chromium's errors for a proxy that can't be used (and 407: it wants a sign-in). */
 export const isProxyError = (code: number): boolean => [-111, -115, -120, -121, -127, -130, -136, -140, -336].includes(code)
@@ -26,6 +27,33 @@ export function proxyText(t: ProxyTest): string {
     case 'blocked':
       return `${t.server} works, but it couldn't or wouldn't open this site.`
   }
+}
+
+/** A tab on Tor that couldn't load: how far Tor is, and the page opens by itself once it's connected. */
+export function TorProblem({ url, text, onRetry }: { url: string; text: string; onRetry(): void }) {
+  const tor = useTorStatus()
+  const wasReady = useRef(tor.state === 'ready')
+  useEffect(() => {
+    if (tor.state === 'ready' && !wasReady.current) onRetry()
+    wasReady.current = tor.state === 'ready'
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tor.state])
+  const starting = tor.state === 'starting'
+  return (
+    <div className="page-error">
+      <Layers size={34} />
+      <h2>{starting ? 'Connecting to Tor' : tor.state === 'ready' ? "This page couldn't load through Tor" : "Tor isn't connected"}</h2>
+      <p className="setting-hint page-error-why" role="status">
+        {starting ? `${tor.progress}% done. The page opens by itself when Tor is ready.` : tor.state === 'ready' ? `Some sites block Tor. (${text})` : `${torLabel(tor)}. Choose Through Tor in the toolbar to try again.`}
+      </p>
+      <p className="page-error-url">{url}</p>
+      {!starting && (
+        <button className="btn primary" onClick={onRetry}>
+          Try again
+        </button>
+      )}
+    </div>
+  )
 }
 
 /** The page shown instead of a bare error code when the proxy is the reason a site doesn't open. */

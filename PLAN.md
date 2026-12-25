@@ -331,6 +331,11 @@ Each step was shown as a mockup first and built after the user picked an option.
   Not handled: sites' own sign-in boxes (HTTP Basic, as some routers and recorders use).
 - **Auralis tabs**: 4 px apart, outlines drawn inside; rounded rectangles, 40 px rounded squares when the rail is folded.
 
+### 0.4.1 (25 Dec 2026)
+- **Tor for a window never started** ("Tor offline"): applyNetwork only started Tor when a page already used its session,
+  and none can before the switch. torWindows now remembers the windows set to Tor. TorProblem (ProxyProblem.tsx) shows
+  the progress and reopens the page when Tor is ready; choosing Through Tor again retries after an error.
+
 ### Phase 5: more file types and Git (done except debugger, snippets)
 Vexa (file manager):
 1. ~~**Archives**~~ ✅ done, plus the archive manager (create, edit, passwords). Left for later: dragging files out of

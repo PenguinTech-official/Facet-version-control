@@ -278,8 +278,8 @@ const api = {
     setProxyLogin: (login: { user: string; pass: string } | null): Promise<boolean> => ipcRenderer.invoke(BROWSER_IPC.setProxyLogin, login),
     torStatus: (): Promise<TorStatus> => ipcRenderer.invoke(BROWSER_IPC.torStatus),
     torNewCircuits: (): Promise<void> => ipcRenderer.invoke(BROWSER_IPC.torNewCircuits),
-    /** This window chose Tor: start it if it isn't running. */
-    useTor: (): Promise<void> => ipcRenderer.invoke(BROWSER_IPC.useTor),
+    /** This window switched to Tor (it starts if it isn't running) or away from it. */
+    useTor: (on: boolean): Promise<void> => ipcRenderer.invoke(BROWSER_IPC.useTor, on),
     onTorStatus: (cb: (s: TorStatus) => void) => on(BROWSER_IPC.torChanged, cb),
     downloads: (): Promise<DownloadItem[]> => ipcRenderer.invoke(BROWSER_IPC.downloads),
     downloadAction: (id: string, action: DownloadAction): void => ipcRenderer.send(BROWSER_IPC.downloadAction, id, action),

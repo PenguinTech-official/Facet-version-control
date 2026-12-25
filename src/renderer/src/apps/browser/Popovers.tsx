@@ -124,19 +124,21 @@ export function ConnectionButton() {
     id === 'default' ? `Now: ${asSettings}` : id === 'direct' ? 'No proxy for any site' : id === 'proxy' ? proxy || 'Not set up yet: opens Settings' : torLabel(tor)
 
   const choose = async (id: Connection): Promise<void> => {
-    if (id === connection) return setOpen(false)
+    // Choosing Tor again tries again when it isn't working.
+    if (id === connection && !(id === 'tor' && tor.state !== 'ready')) return setOpen(false)
     if (id === 'proxy' && !proxy) {
       setOpen(false)
       return useStore.getState().setSettingsOpen(true)
     }
     setOpen(false)
-    if (id === 'tor' && tor.state !== 'ready') {
-      // Tor first, so the window's pages never try to load before it's connected.
+    if (id === 'tor') {
+      // Tor's own session first: until Tor is connected its pages wait or fail, they never take another road.
       setStarting(true)
-      await window.facet.browser.useTor().catch(() => undefined)
+      await window.facet.browser.useTor(true).catch(() => undefined)
       setStarting(false)
     }
     setConnection(id)
+    if (connection === 'tor' && id !== 'tor') void window.facet.browser.useTor(false)
   }
 
   const road = ROADS.find((r) => r.id === connection)!
