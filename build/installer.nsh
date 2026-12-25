@@ -782,6 +782,9 @@ FunctionEnd
   WriteRegStr SHCTX "Software\Facet\browser\Capabilities\URLAssociations" "http" "Facet.Browser.URL"
   WriteRegStr SHCTX "Software\Facet\browser\Capabilities\URLAssociations" "https" "Facet.Browser.URL"
   ; E-mail links (mailto) for Elaris
+  WriteRegStr SHCTX "Software\Classes\facet-auralis" "" "URL:Auralis sign-in from Netrix"
+  WriteRegStr SHCTX "Software\Classes\facet-auralis" "URL Protocol" ""
+  WriteRegStr SHCTX "Software\Classes\facet-auralis\shell\open\command" "" '"$INSTDIR\${APP_EXECUTABLE_FILENAME}" --app=browser "%1"'
   WriteRegStr SHCTX "Software\Classes\Facet.Mail.URL" "" "Elaris e-mail link"
   WriteRegStr SHCTX "Software\Classes\Facet.Mail.URL" "URL Protocol" ""
   WriteRegStr SHCTX "Software\Classes\Facet.Mail.URL\DefaultIcon" "" "$INSTDIR\resources\icons\mail.ico,0"
@@ -1058,6 +1061,7 @@ FunctionEnd
   DeleteRegValue SHCTX "Software\Classes\.iso\OpenWithProgids" "Facet.Archiver.Archive"
   DeleteRegValue SHCTX "Software\Classes\.001\OpenWithProgids" "Facet.Archiver.Archive"
   DeleteRegKey SHCTX "Software\Classes\Facet.Browser.URL"
+  DeleteRegKey SHCTX "Software\Classes\facet-auralis"
   DeleteRegKey SHCTX "Software\Classes\Facet.Mail.URL"
   DeleteRegKey SHCTX "Software\Clients\StartMenuInternet\Facet Auralis"
   DeleteRegValue SHCTX "Software\RegisteredApplications" "Facet Auralis"
