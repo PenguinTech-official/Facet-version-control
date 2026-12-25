@@ -331,6 +331,13 @@ Each step was shown as a mockup first and built after the user picked an option.
   Not handled: sites' own sign-in boxes (HTTP Basic, as some routers and recorders use).
 - **Auralis tabs**: 4 px apart, outlines drawn inside; rounded rectangles, 40 px rounded squares when the rail is folded.
 
+### 0.5.2 (25 Dec 2026)
+- **Netrix sign-in is filled in again after a sign-out** (signIn.ts): it was used once and forgotten, but a camera signs
+  you out after a while, and CP Plus then shows its login without loading a page. The sign-in now belongs to the tab
+  (WeakMap by WebContents, memory only, gone when the tab closes or sleeps). watch() looks for the boxes every 1.5 s and
+  fills them once each time they appear, and only the password box it filled first (page + id, or place): settings pages
+  have password boxes too. HTTP Basic/Digest: asked again within 30 s means refused, so it's forgotten, not retried.
+
 ### 0.5.1 (25 Dec 2026)
 - **Netrix sign-in on CP Plus cameras**: the password box stayed empty, for two reasons. It is a text box masked with CSS
   (-webkit-text-security), which empties itself on focus and takes the text on blur; and the page replaces window.Event,

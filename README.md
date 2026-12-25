@@ -296,8 +296,9 @@ that is part of Windows, 32-bit like those plug-ins, in a small program of its o
 ## Auralis and Netrix
 
 Netrix can open a device's page in Auralis with the user name and password saved in its vault already filled in. Netrix
-keeps the password: Auralis gets it for that one page, holds it in memory only, and forgets it after filling it in (or
-after 3 minutes). You press the login button yourself. Needs Netrix with "Device pages" in its settings.
+keeps the password: Auralis gets it for that one tab, holds it in memory only, and forgets it when you close the tab (or
+when the tab goes to sleep). If the device signs you out, the sign-in is filled in again in the same tab. You press the
+login button yourself. Needs Netrix with "Device pages" in its settings.
 
 ## Explorer thumbnails
 
